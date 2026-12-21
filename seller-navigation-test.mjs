@@ -44,6 +44,73 @@ const account = (role) => ({
   role,
 });
 
+async function verifyPublication(sellerPage, title, width) {
+  const visitor = await browser.newPage();
+  const buyerPage = await browser.newPage();
+  try {
+    const inventory = await sellerPage.evaluate(async () =>
+      fetch("/api/seller-inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }).then((response) => response.json()),
+    );
+    const { id, status } = inventory.listings.find(
+      (row) => row.title === title,
+    );
+    assert.equal(status, "Private draft");
+    const link = base + "/#item-" + id;
+    await visitor.goto(link);
+    await visitor.waitForFunction(() => location.hash === "");
+    const search = visitor.getByRole("textbox", {
+      name: "Quick product search",
+    });
+    await search.fill(title);
+    await visitor
+      .getByText("No matches. Try a product name or category.")
+      .waitFor();
+    assert.equal(await heading(visitor, title).count(), 0);
+
+    const publish = button(sellerPage, "Publish listing");
+    await sellerPage
+      .getByText(/Publishing makes the saved listing visible to anyone/)
+      .waitFor();
+    await sellerPage
+      .getByLabel("title", { exact: true })
+      .fill(title + " edited");
+    assert.equal(await publish.isDisabled(), true);
+    await sellerPage.getByLabel("title", { exact: true }).fill(title);
+    await publish.click();
+    await sellerPage.getByText("Listing published", { exact: true }).waitFor();
+    await sellerPage.getByText("Published · 1 in stock").waitFor();
+
+    // The already-open anonymous tab picks up the listing through the feed.
+    await button(visitor, title).click();
+    await heading(visitor, title).waitFor();
+    await visitor.goto(link);
+    await heading(visitor, title).waitFor();
+
+    await buyerPage.goto(base);
+    await button(buyerPage, "Account").click();
+    await button(buyerPage, "Sign in as a buyer").click();
+    await auth(buyerPage, `buyer-${width}@demo.test`);
+    await heading(buyerPage, "Buyer dashboard").waitFor();
+    await buyerPage.goto(link);
+    await heading(buyerPage, title).waitFor();
+    await buyerPage.getByRole("button", { name: /^Add to cart/ }).click();
+    await buyerPage.getByRole("button", { name: /^Cart/ }).click();
+    await button(buyerPage, "Review checkout").click();
+    await button(buyerPage, "Confirm demo payment").click();
+    await heading(buyerPage, "Demo order confirmed").waitFor();
+    console.log(
+      "PASS browser private draft → public search and detail → simulated buyer order",
+    );
+  } finally {
+    await visitor.close();
+    await buyerPage.close();
+  }
+}
+
 try {
   for (const width of [1440, 320, 390]) {
     const p = await browser.newPage({
@@ -100,7 +167,7 @@ try {
         await p
           .getByText("description", { exact: true })
           .fill("Fictional listing for local verification.");
-        await button(p, "Save listing").click();
+        await button(p, "Save private draft").click();
         const inventory = p.getByRole("region", { name: "Your listings" });
         await inventory.getByText(`Fictional lamp ${width}`).waitFor();
         await heading(p, dashboard).waitFor();
@@ -108,6 +175,8 @@ try {
           .getByRole("button", { name: /Edit Fictional lamp/ })
           .click();
         await heading(p, "Edit listing").waitFor();
+        if (width === 1440)
+          await verifyPublication(p, `Fictional lamp ${width}`, width);
         await p.goto(base + "/#seller");
         await heading(p, dashboard).waitFor();
       }
@@ -174,6 +243,10 @@ const existing = await post("login", {
 });
 assert.equal(admin.data.role, "admin");
 assert.equal(existing.data.role, "buyer");
+const legacy = (
+  await post("seller-inventory", {}, admin.cookie)
+).data.listings.find((row) => row.title === "Legacy private lamp");
+assert.equal(legacy.status, "Private draft");
 
 const fields = {
   title: "Fictional private item",
@@ -193,6 +266,63 @@ const fields = {
 const saved = await post("save", { fields }, seller.cookie);
 assert.equal(saved.status, 200);
 const id = saved.data.id;
+assert.equal(
+  (await post("publish", { id, version: 1 }, seller.cookie)).status,
+  409,
+);
+assert.equal(
+  (await post("publish", { id, version: 1 }, buyer.cookie)).status,
+  403,
+);
+assert.equal((await post("publish", { id, version: 1 })).status, 401);
+assert.equal(
+  (await post("draft", { notes: "Fictional note" }, admin.cookie)).status,
+  403,
+);
+const fixedFields = {
+  ...fields,
+  kind: "fixed",
+  title: "Fictional amp publication",
+  specs: { color: "Blue" },
+};
+const fixed = (await post("save", { fields: fixedFields }, seller.cookie)).data
+  .id;
+assert.equal(
+  (
+    await post(
+      "save",
+      {
+        id: fixed,
+        version: 1,
+        fields: { ...fixedFields, description: "   " },
+      },
+      seller.cookie,
+    )
+  ).status,
+  200,
+);
+assert.equal(
+  (await post("publish", { id: fixed, version: 2 }, seller.cookie)).status,
+  409,
+);
+assert.equal(
+  (
+    await post(
+      "save",
+      {
+        id: fixed,
+        version: 2,
+        fields: fixedFields,
+      },
+      seller.cookie,
+    )
+  ).status,
+  200,
+);
+assert.equal(
+  (await post("publish", { id: fixed, version: 2 }, seller.cookie)).status,
+  409,
+);
 const privateAnswer = await post(
   "check",
   {
@@ -210,6 +340,10 @@ const other = await post("login", {
   role: "seller",
 });
 for (const cookie of [other.cookie, admin.cookie]) {
+  assert.equal(
+    (await post("publish", { id: fixed, version: 3 }, cookie)).status,
+    404,
+  );
   assert.ok(
     !(await post("seller-inventory", {}, cookie)).data.listings.some(
       (item) => item.id === id,
@@ -250,13 +384,73 @@ const snapshot = await fetch(base + "/api/snapshot").then((r) => r.json());
 assert.ok(
   snapshot.rows.length && !snapshot.rows.some((item) => item.id === id),
 );
+const publication = await Promise.all(
+  [1, 2].map(() => post("publish", { id: fixed, version: 3 }, seller.cookie)),
+);
+assert.deepEqual(publication.map((r) => r.status).sort(), [200, 409]);
+const publicRows = (await fetch(base + "/api/snapshot").then((r) => r.json()))
+  .rows;
+assert.equal(publicRows.find((row) => row.id === fixed).version, 4);
+assert.ok(!publicRows.some((row) => row.id === id || row.id === legacy.id));
+assert.equal(
+  (await post("save", { id: fixed, version: 4, fields }, seller.cookie)).status,
+  409,
+);
+const question = {
+  id: fixed,
+  version: 4,
+  question: "What is the listed color?",
+};
+assert.equal(
+  (await post("check", { ...question, version: 3 }, buyer.cookie)).status,
+  409,
+);
+const publicAnswer = await post("check", question, buyer.cookie);
+assert.equal(publicAnswer.status, 200);
+assert.match(JSON.stringify(publicAnswer.data.evidence), /Blue/);
+assert.equal(
+  (
+    await post(
+      "checkout",
+      {
+        cart: [{ id: fixed, version: 3, price: fixedFields.price }],
+      },
+      buyer.cookie,
+    )
+  ).status,
+  409,
+);
+const revisedFields = { ...fixedFields, price: 1200, stock: 2 };
+const update = { id: fixed, version: 4, fields: revisedFields };
+assert.equal((await post("save", update, other.cookie)).status, 409);
+assert.equal((await post("save", update, seller.cookie)).status, 200);
+const revisedRows = (await fetch(base + "/api/snapshot").then((r) => r.json()))
+  .rows;
+const revised = revisedRows.find((row) => row.id === fixed);
+assert.deepEqual([revised.version, revised.price, revised.stock], [5, 1200, 2]);
+const buy = (version, price, quantity, cookie = buyer.cookie) =>
+  post("checkout", { cart: [{ id: fixed, version, price, quantity }] }, cookie);
+assert.equal((await buy(4, fixedFields.price, 1)).status, 409);
+assert.equal((await buy(5, fixedFields.price, 1)).status, 409);
+assert.equal((await buy(5, revisedFields.price, 3)).status, 409);
+assert.equal((await buy(5, revisedFields.price, 1, seller.cookie)).status, 403);
+assert.equal((await buy(5, revisedFields.price, 1)).status, 200);
+assert.equal(
+  (await post("save", { ...update, version: 6 }, seller.cookie)).status,
+  409,
+);
+assert.equal((await buy(6, revisedFields.price, 1)).status, 200);
+assert.equal((await buy(7, revisedFields.price, 1)).status, 409);
+console.log(
+  "PASS published owner edit, current price and stock, and post-order lock",
+);
 const attempts = await Promise.all(
   Array.from({ length: 10 }, () => post("save", { fields }, seller.cookie)),
 );
-assert.equal(attempts.filter((r) => r.status === 200).length, 9);
-assert.equal(attempts.filter((r) => r.status === 409).length, 1);
+assert.equal(attempts.filter((r) => r.status === 200).length, 8);
+assert.equal(attempts.filter((r) => r.status === 409).length, 2);
 console.log(
-  "PASS role validation before session, upgrade, owner scope, public isolation and seller quota",
+  "PASS roles, owner scope, private auction, publish completeness, stale versions, cache refresh and shared draft/published quota",
 );
 const sessions = [seller.cookie];
 for (let i = 0; i < 11; i++) {

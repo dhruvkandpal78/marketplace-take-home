@@ -20,7 +20,7 @@ const listing = z.strictObject({
   step: money,
   reserve: money.or(z.literal(0)),
 });
-export async function save(body: any, owner: number, demoPrivate: boolean) {
+export async function save(body: any, owner: number, hostedLimit: boolean) {
   const { id, version, fields } = z
     .strictObject({
       id: money.optional(),
@@ -38,7 +38,7 @@ export async function save(body: any, owner: number, demoPrivate: boolean) {
   const keys = Object.keys(fields),
     values = Object.values(fields);
   return tx(async (c: any) => {
-    if (demoPrivate) {
+    if (hostedLimit) {
       // Serialize saves from this seller, including parallel attempts at the quota.
       await c.query("select id from users where id=$1 for update", [owner]);
       requireState(
@@ -63,7 +63,8 @@ export async function save(body: any, owner: number, demoPrivate: boolean) {
           item.version === version &&
           !high &&
           !item.outcome &&
-          (item.kind === "fixed" || !expired) &&
+          (item.demo_private || item.kind === "fixed" || !expired) &&
+          (item.demo_private || item.kind === fields.kind) &&
           !(await c.query("select 1 from orders where item=$1", [id])).rowCount,
         "Listing locked or stale",
       );
@@ -83,11 +84,50 @@ export async function save(body: any, owner: number, demoPrivate: boolean) {
         "insert into items(" +
           keys.join(",") +
           ",owner,demo_private) values (" +
-          [...values, owner, demoPrivate]
-            .map((_, i) => "$" + (i + 1))
-            .join(",") +
+          [...values, owner, true].map((_, i) => "$" + (i + 1)).join(",") +
           ") returning id",
-        [...values, owner, demoPrivate],
+        [...values, owner, true],
+      )
+    ).rows[0];
+  });
+}
+
+export async function publish(body: unknown, owner: number) {
+  const { id, version } = z
+    .strictObject({
+      id: money,
+      version: money,
+    })
+    .parse(body);
+  return tx(async (c: any) => {
+    const {
+      rows: [item],
+    } = await c.query(
+      "select * from items where id=$1 and owner=$2 for update",
+      [id, owner],
+    );
+    if (!item)
+      throw Object.assign(new Error("Listing not found"), { status: 404 });
+    requireState(
+      item.demo_private && item.version === version,
+      "Listing already published or changed. Reopen it and review the saved details.",
+    );
+    requireState(
+      item.kind === "fixed",
+      "Only fixed-price drafts can be published",
+    );
+    requireState(
+      item.title.trim() &&
+        item.description.trim() &&
+        item.price > 0 &&
+        item.stock > 0 &&
+        !item.outcome,
+      "Add a title, description, price and stock before publishing",
+    );
+    return (
+      await c.query(
+        "update items set demo_private=false, version=version+1 where id=$1 returning id,version",
+        [id],
       )
     ).rows[0];
   });

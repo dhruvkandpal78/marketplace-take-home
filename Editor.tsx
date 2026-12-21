@@ -5,7 +5,8 @@ export default function Editor({
   run,
   done,
   pending = false,
-  privateListing = false,
+  sellerAiDisabled = false,
+  published,
 }) {
   const [f, set] = useState<any>({
     title: "",
@@ -24,6 +25,9 @@ export default function Editor({
     ...initial,
   });
   const [specs, edit] = useState(JSON.stringify(initial.specs || {}));
+  const [savedFields] = useState(() => JSON.stringify([f, specs]));
+  const isPublic = initial.id && !initial.demo_private;
+  const hasUnsavedChanges = savedFields !== JSON.stringify([f, specs]);
   const [notes, write] = useState("");
   const [invalidSpecs, setInvalidSpecs] = useState(false);
   const [refs, show] = useState<any>(null);
@@ -34,7 +38,7 @@ export default function Editor({
   return (
     <section aria-busy={pending}>
       <h2>{initial.id ? "Edit listing" : "New listing"}</h2>
-      {!privateListing && (
+      {!sellerAiDisabled && (
         <>
           <label>
             Draft from product notes · one fact per line
@@ -105,6 +109,7 @@ export default function Editor({
             {k}
             <select
               value={f[k]}
+              disabled={k === "kind" && isPublic}
               onChange={(e) =>
                 set({
                   ...f,
@@ -187,10 +192,13 @@ export default function Editor({
           I reviewed the final fields and verified the product claims.
         </label>
       )}
+      {isPublic && (
+        <p>Saved changes will be visible on the public marketplace.</p>
+      )}
       <button
         disabled={pending || (used && approved !== current)}
         onClick={() => {
-          const { id, version, owner, outcome, ...fields } = f;
+          const { id, version, owner, outcome, demo_private, ...fields } = f;
           let parsed;
           try {
             parsed = JSON.parse(specs);
@@ -215,8 +223,36 @@ export default function Editor({
           );
         }}
       >
-        Save listing
+        {isPublic ? "Save listing" : "Save private draft"}
       </button>
+      {initial.demo_private &&
+        (f.kind === "fixed" ? (
+          <div>
+            <p id="publication-warning">
+              Publishing makes the saved listing visible to anyone on the public
+              marketplace. Use fictional details only.
+            </p>
+            {hasUnsavedChanges && <p>Save your changes before publishing.</p>}
+            <button
+              aria-describedby="publication-warning"
+              disabled={pending || hasUnsavedChanges}
+              onClick={() =>
+                run(
+                  "publish",
+                  { id: initial.id, version: initial.version },
+                  published,
+                )
+              }
+            >
+              Publish listing
+            </button>
+          </div>
+        ) : (
+          <p>
+            Auction and Auction + Buy Now drafts stay private. Save as fixed
+            price to publish.
+          </p>
+        ))}
     </section>
   );
 }

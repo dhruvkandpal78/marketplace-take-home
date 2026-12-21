@@ -83,9 +83,10 @@ const related = await response(seller, "save", {
       "The headset comes with a detachable cable. The case is fabric.",
   },
 });
+await response(seller, "publish", { id: related.id, version: 1 });
 const fact = await response(buyer, "check", {
   id: related.id,
-  version: 1,
+  version: 2,
   question: "Can I remove the cord?",
 });
 assert.ok(fact.model, "The natural-language case must use a real model");
@@ -97,7 +98,7 @@ assert.ok(
 );
 const unsupported = await response(buyer, "check", {
   id: related.id,
-  version: 1,
+  version: 2,
   question: "Can I use this under water?",
 });
 assert.equal(unsupported.verdict, "Unknown");
@@ -113,9 +114,10 @@ for (const [specs, expected] of [
       specs,
     },
   });
+  await response(seller, "publish", { id: listing.id, version: 1 });
   const answer = await response(buyer, "check", {
     id: listing.id,
-    version: 1,
+    version: 2,
     question: "Does this supply 45 W?",
   });
   assert.equal(answer.verdict, expected);

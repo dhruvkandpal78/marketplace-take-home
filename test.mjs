@@ -1,5 +1,5 @@
 import { seedRetail } from "./retail-seed.mjs";
-import { tx } from "./lib/db.mjs";
+import { settle, tx } from "./lib/db.mjs";
 import assert from "node:assert/strict";
 import { pool } from "./lib/db.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -215,7 +215,7 @@ assert.ok(
   inventory.data.listings.some(
     (row) =>
       row.id === created.data.id &&
-      row.status === "Live" &&
+      row.status === "Private draft" &&
       !Object.hasOwn(row, "reserve"),
   ),
 );
@@ -253,10 +253,26 @@ const edit = {
 };
 assert.equal((await post(s, "save", edit)).status, 200);
 assert.equal((await post(s, "save", edit)).status, 409);
-assert.equal(await bid(a, edit.id, 10000), 200);
-assert.equal((await post(s, "save", { ...edit, version: 3 })).status, 409);
+assert.equal(await bid(a, edit.id, 10000), 409);
+assert.deepEqual((await post(a, "history", { id: edit.id })).data, []);
+const expiredDraft = await post(s, "save", {
+  fields: {
+    ...fields,
+    starts: new Date(Date.now() - 120000).toISOString(),
+    ends: new Date(Date.now() - 60000).toISOString(),
+  },
+});
+assert.equal(expiredDraft.status, 200);
+await tx((c) => settle(c, expiredDraft.data.id));
+assert.equal((await item(expiredDraft.data.id)).outcome, null);
+const publicAuction = await lot(600, "hybrid");
+assert.equal(await bid(a, publicAuction, 10000), 200);
 assert.equal(
-  (await post(a, "history", { id: edit.id })).data[0].buyer,
+  (await post(s, "save", { ...edit, id: publicAuction, version: 2 })).status,
+  409,
+);
+assert.equal(
+  (await post(a, "history", { id: publicAuction })).data[0].buyer,
   undefined,
 );
 const mail = "new" + Date.now() + "@demo.test";

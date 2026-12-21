@@ -4,7 +4,7 @@ import {
   alternatives,
   listingFact,
 } from "../../lib/shop-evidence.mjs";
-import { save } from "../../lib/editor";
+import { publish, save } from "../../lib/editor";
 import { evidence, check } from "../../lib/ai";
 import { hasComparison } from "../../lib/buyer-grounding.mjs";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -43,28 +43,42 @@ function authAllowed() {
 const clients = new Set<NextApiResponse>();
 let latest: any,
   requested = 0;
-let busy = false;
-async function broadcast() {
-  if (busy || (!clients.size && Date.now() - requested > 3000)) return;
-  busy = true;
-  try {
-    const { rows } =
-      await pool.query(`select id,title,description,tags,specs,category,kind,price,stock,starts,ends,floor,step,outcome,version,
+let revision = 0;
+let refreshing: Promise<void> | undefined;
+function invalidateCatalogue() {
+  revision++;
+  latest = undefined;
+}
+function broadcast(): Promise<void> | undefined {
+  if (refreshing) return refreshing;
+  if (!clients.size && Date.now() - requested > 3000) return;
+  refreshing = (async () => {
+    try {
+      // Retry if a seller committed while the catalogue query was in flight.
+      let frameRevision: number;
+      do {
+        frameRevision = revision;
+        const { rows } =
+          await pool.query(`select id,title,description,tags,specs,category,kind,price,stock,starts,ends,floor,step,outcome,version,
+exists(select 1 from users where id=i.owner and role='admin' and email='studio@demo.test') as studio,
 (select max(amount_minor) from bids where auction_id=i.id) as high from items i where not demo_private order by id desc`);
-    const now = (await pool.query("select clock_timestamp() t")).rows[0].t;
-    latest = { rows, now };
-    const frame = "data: " + JSON.stringify({ rows, now }) + "\n\n";
-    for (const res of clients)
-      if (res.writableNeedDrain) {
-        clients.delete(res);
-        res.end();
-      } else res.write(frame);
-  } catch {
-    for (const res of clients) res.end();
-    clients.clear();
-  } finally {
-    busy = false;
-  }
+        const now = (await pool.query("select clock_timestamp() t")).rows[0].t;
+        if (frameRevision === revision) latest = { rows, now };
+      } while (frameRevision !== revision);
+      const frame = "data: " + JSON.stringify(latest) + "\n\n";
+      for (const res of clients)
+        if (res.writableNeedDrain) {
+          clients.delete(res);
+          res.end();
+        } else res.write(frame);
+    } catch {
+      for (const res of clients) res.end();
+      clients.clear();
+    } finally {
+      refreshing = undefined;
+    }
+  })();
+  return refreshing;
 }
 setInterval(broadcast, 650).unref();
 export const config = {
@@ -172,7 +186,7 @@ export default async function handler(
       );
       return res.json({
         ...actor,
-        privateListings: hosted && actor.role === "seller",
+        sellerAiDisabled: hosted,
       });
     }
     if (a === "logout") {
@@ -196,9 +210,7 @@ export default async function handler(
       )
     ).rows[0];
     if (a === "me")
-      return res.json(
-        u ? { ...u, privateListings: hosted && u.role === "seller" } : {},
-      );
+      return res.json(u ? { ...u, sellerAiDisabled: hosted } : {});
     if (!u) return res.status(401).json({ error: "Sign in first" });
     // Return only this seller's own inventory. Never enumerate other sellers' items here.
     if (a === "seller-inventory") {
@@ -206,10 +218,10 @@ export default async function handler(
         return res.status(403).json({ error: "Seller only" });
       const { rows } = await pool.query(
         `select id,title,category,kind,stock,
-          case when demo_private then 'Private demo listing'
+          case when demo_private then 'Private draft'
             when outcome is not null then outcome
             when stock=0 then 'Out of stock'
-            when kind='fixed' then stock::text || ' in stock'
+            when kind='fixed' then 'Published · ' || stock::text || ' in stock'
             when starts>now() then 'Scheduled'
             when ends<=now() then 'Closing'
             else 'Live'
@@ -220,11 +232,18 @@ export default async function handler(
       return res.json({ listings: rows });
     }
     // seller routes
-    if (a === "save" || a === "draft" || a === "edit") {
+    if (a === "save" || a === "publish" || a === "draft" || a === "edit") {
       if (u.role !== "admin" && u.role !== "seller")
         return res.status(403).json({ error: "Seller only" });
-      if (a === "save")
-        return res.json(await save(b, u.id, hosted && u.role === "seller"));
+      if (a === "save" || a === "publish") {
+        const listing =
+          a === "publish"
+            ? await publish(b, u.id)
+            : await save(b, u.id, hosted && u.role === "seller");
+        invalidateCatalogue();
+        void broadcast();
+        return res.json(listing);
+      }
       if (a === "edit") {
         const { rows } = await pool.query(
           "select * from items where owner=$1 and id=$2",
@@ -234,7 +253,7 @@ export default async function handler(
           return res.status(404).json({ error: "Listing not found" });
         return res.json(rows[0]);
       }
-      if (hosted && u.role === "seller")
+      if (hosted)
         return res
           .status(403)
           .json({ error: "Enter your fictional listing details manually." });
@@ -256,7 +275,7 @@ export default async function handler(
       const question = z.string().trim().min(1).max(150).parse(b.question);
       const item = (
         await pool.query(
-          "select id,title,category,kind,stock,specs,description,version, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1 and not demo_private",
+          "select id,title,category,kind,stock,specs,description,version,owner, exists(select 1 from users where id=items.owner and role='admin' and email='studio@demo.test') as studio, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1 and not demo_private",
           [integer.parse(b.id)],
         )
       ).rows[0];
@@ -283,7 +302,10 @@ export default async function handler(
         }
         // Numeric watt requirements and explicit connector names remain compatibility checks.
         const isRequirement = hasComparison(question);
-        const selected = variants[item.title as keyof typeof variants];
+        const selected =
+          item.studio && Object.hasOwn(variants, item.title)
+            ? variants[item.title as keyof typeof variants]
+            : undefined;
         if (
           item.kind === "fixed" &&
           selected &&
@@ -294,8 +316,8 @@ export default async function handler(
             ([, value]) => value.family === selected.family,
           );
           const { rows } = await pool.query(
-            "select title,stock,outcome,specs from items where not demo_private and title=any($1::text[]) and category=$2 and kind='fixed'",
-            [family.map(([title]) => title), item.category],
+            "select title,stock,outcome,specs from items where not demo_private and title=any($1::text[]) and category=$2 and owner=$3 and kind='fixed'",
+            [family.map(([title]) => title), item.category, item.owner],
           );
           item.variants = family.flatMap(([title, variant]) => {
             const matches = rows.filter(
@@ -319,12 +341,10 @@ export default async function handler(
           : await check(question, item);
         return res.json((await fresh()) ? result : changed);
       } catch {
-        return res
-          .status(503)
-          .json({
-            error:
-              "Listing evidence is temporarily unavailable. Try again shortly.",
-          });
+        return res.status(503).json({
+          error:
+            "Listing evidence is temporarily unavailable. Try again shortly.",
+        });
       }
     }
     if (u.role !== "buyer")
@@ -351,6 +371,7 @@ export default async function handler(
           select amount_minor from bids where auction_id = i.id
           order by amount_minor desc limit 1
         ) highest
+        where not i.demo_private
         order by mine.last_bid desc, i.id desc`,
         [u.id],
       );

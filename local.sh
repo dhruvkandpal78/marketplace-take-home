@@ -47,6 +47,12 @@ if [[ "$mode" == accounts ]]; then
  node --input-type=module <<'JS'
 import { pool } from './lib/db.mjs'
 await pool.query("alter table users drop constraint users_role_check; alter table users add constraint users_role_check check(role in ('admin','buyer'))")
+await pool.query(`
+  insert into items(owner,title,description,tags,category,specs,kind,stock,price,starts,ends,floor,step,reserve,demo_private)
+  select id,'Legacy private lamp','Fictional saved listing','','Home','{}','fixed',1,1000,
+    now()-interval '2 days',now()-interval '1 day',100,10,0,true
+  from users where email='studio@demo.test'
+`)
 await pool.end()
 JS
  node seed.mjs

@@ -402,8 +402,8 @@ try {
     .fill('{"connector":"USB-C","watts":65}');
   await review.check();
   await wait(4800);
-  await button(studio, "Save listing").click();
-  await studio.getByText("Listing saved", { exact: true }).waitFor();
+  await button(studio, "Save private draft").click();
+  await studio.getByText("Private draft saved", { exact: true }).waitFor();
   await to(studio, ".seller-stock", 110, 1200);
   await studio
     .getByRole("button", { name: /Edit Relay Demo USB-C desk charger/ })

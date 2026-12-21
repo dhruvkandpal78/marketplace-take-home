@@ -158,13 +158,14 @@ Prefix /api. POST requests require application/json and same host for browser or
 | POST history | Public | id → last 30 masked bids |
 | POST signup, login | Public | email, password → session |
 | POST me, logout | Current session | identity or revoke |
-| POST save, edit | Admin owner | fields with optional id and version, or id to read private terms |
-| POST seller-inventory | Admin owner | latest 60 own listings with stock and status |
+| POST save, edit | Seller or admin owner | fields with optional id and version, or id to read private terms. New saves are private drafts. |
+| POST publish | Seller or admin owner | id and saved version of a completed fixed-price draft |
+| POST seller-inventory | Seller or admin owner | latest 60 own listings with stock and status |
 | POST bid | Buyer | id, amount in paise; Idempotency-Key header |
 | POST checkout | Buyer | cart array of id, price, version and quantity |
 | POST my-bids | Buyer | Own bid summaries and masked public auction state |
 | POST orders, pay | Buyer | own orders including wins, or winning order id |
-| POST draft | Admin | notes → editable values and quotes |
+| POST draft | Local seller or admin | notes → editable values and quotes |
 | POST check | Buyer | id, version, question → verdict and cited reason |
 
 ## Limits and next week

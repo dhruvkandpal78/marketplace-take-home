@@ -5,7 +5,7 @@ The original assessment prioritizes a working slice over optional breadth. Revie
 | Assessment area | Where to verify |
 | --- | --- |
 | Catalogue and checkout | Fresh seed: 46 items in 13 categories. Search, filter, sort and open product details. Put a fixed-price item and an unbid hybrid listing into the cart. Confirm mock checkout and look in Orders. |
-| Buyer and seller roles | Create a buyer via Account. Select Account → Sign in as a seller for the seeded local seller. Create or edit an owned listing, set fixed or auction terms, and check the item in Your listings. Buyer sessions cannot publish. |
+| Buyer and seller roles | Create a buyer via Account. Select Account → Sign in as a seller for the seeded local seller. Save a fictional fixed-price draft. Reopen it under Your listings and choose **Publish listing** after reviewing the visibility warning. Use a signed-out browser to find it, then a buyer account to place a simulated order. Auction and hybrid drafts stay private. |
 | Concurrent bids and live state | Run `npm run verify`. The race queues two requests behind a PostgreSQL lock, then requires one HTTP 200, one HTTP 409 and one stored bid. Other cases check minimum increment, clock after lock, exact 120-second extension, reserve, replay, winning stock and shared SSE. |
 | Auction close and payment | Open two profiles. Place a qualifying bid and watch it appear without reloading. After settlement, check My Bids → Wins. Pay Now is simulated and does not claim a second unit of stock. |
 | AI: seller | Enter short factual product notes. Read the model’s source quotes, apply an editable suggestion, confirm review and save. Stop Ollama and confirm manual editing remains available. |

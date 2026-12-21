@@ -30,6 +30,7 @@ type Listing = {
   step: number;
   version: number;
   outcome: string | null;
+  studio: boolean;
 };
 type Order = {
   category?: string;
@@ -405,12 +406,12 @@ export default function Home() {
         (Date.parse(item.starts) <= now && now < end(item))),
   );
   const picks: Listing[] = [];
-  const variantInfo = (title: string) =>
-    Object.hasOwn(variants, title)
-      ? variants[title as keyof typeof variants]
+  const variantInfo = (item: Listing) =>
+    item.studio && Object.hasOwn(variants, item.title)
+      ? variants[item.title as keyof typeof variants]
       : undefined;
-  const groupTitle = (title: string) =>
-    (variantInfo(title)?.family ?? title)
+  const groupTitle = (item: Listing) =>
+    (variantInfo(item)?.family ?? item.title)
       .toLowerCase()
       .replace(/\s+(air|mini|pro|lite|go|plus|max|one)$/, "");
   const categoryFamilies = new Map(
@@ -423,7 +424,7 @@ export default function Home() {
       !item.outcome &&
       (item.kind === "fixed" || end(item) > now)
     ) {
-      categoryFamilies.get(item.category)?.add(groupTitle(item.title));
+      categoryFamilies.get(item.category)?.add(groupTitle(item));
     }
   }
   const rankedCategories = categories
@@ -459,9 +460,7 @@ export default function Home() {
     );
   }
   const heroFamilies = new Set(
-    rows
-      .filter((item) => heroIds.has(item.id))
-      .map((item) => groupTitle(item.title)),
+    rows.filter((item) => heroIds.has(item.id)).map((item) => groupTitle(item)),
   );
   const pickedTitles = new Set<string>();
   const featuredCategories = [
@@ -481,7 +480,7 @@ export default function Home() {
   ];
   const choose = (item: Listing) => {
     picks.push(item);
-    pickedTitles.add(groupTitle(item.title));
+    pickedTitles.add(groupTitle(item));
   };
   const lead = [
     ["Smartphones", true],
@@ -500,16 +499,16 @@ export default function Home() {
     if (picks.some((item) => item.category === category)) continue;
     const item = candidates.find(
       (item) =>
-        item.category === category && !pickedTitles.has(groupTitle(item.title)),
+        item.category === category && !pickedTitles.has(groupTitle(item)),
     );
     if (item) choose(item);
   }
   for (const item of [
-    ...candidates.filter((item) => !heroFamilies.has(groupTitle(item.title))),
-    ...candidates.filter((item) => heroFamilies.has(groupTitle(item.title))),
+    ...candidates.filter((item) => !heroFamilies.has(groupTitle(item))),
+    ...candidates.filter((item) => heroFamilies.has(groupTitle(item))),
   ]) {
     if (picks.length === 8) break;
-    if (!pickedTitles.has(groupTitle(item.title))) choose(item);
+    if (!pickedTitles.has(groupTitle(item))) choose(item);
   }
   const [cartOpen, setCartOpen] = useState(false);
   const [receipt, setReceipt] = useState<number[]>([]);
@@ -1014,12 +1013,10 @@ export default function Home() {
             <section className="account-dashboard">
               <h1>Seller dashboard</h1>
               <p>{user.email}</p>
-              {user.privateListings && (
-                <p>
-                  Use fictional items only. Your saved listings are private to
-                  your account.
-                </p>
-              )}
+              <p>
+                Save listings as private drafts. When a fictional fixed-price
+                listing is ready, open the draft and choose Publish listing.
+              </p>
               <div className="account-actions">
                 {tab === "Seller dashboard" ? (
                   <button
@@ -1053,12 +1050,22 @@ export default function Home() {
                 initial={edit}
                 run={run}
                 pending={pending}
-                privateListing={user.privateListings}
+                sellerAiDisabled={user.sellerAiDisabled}
                 done={() => {
                   open({});
                   setSellerRevision((n) => n + 1);
                   go("Seller dashboard");
-                  say("Listing saved");
+                  say(
+                    edit.id && !edit.demo_private
+                      ? "Listing saved"
+                      : "Private draft saved",
+                  );
+                }}
+                published={() => {
+                  open({});
+                  setSellerRevision((n) => n + 1);
+                  go("Seller dashboard");
+                  say("Listing published");
                 }}
               />
             ) : (
@@ -1079,20 +1086,19 @@ export default function Home() {
           <div className="detail">
             <div>
               <ProductGallery key={r.id} item={r} />
-              {r.kind === "fixed" && variantInfo(r.title) && (
+              {r.kind === "fixed" && variantInfo(r) && (
                 <fieldset className="color-variants">
                   <legend>Color options</legend>
                   {rows
                     .filter(
                       (item) =>
                         item.kind === "fixed" &&
-                        variantInfo(item.title)?.family ===
-                          variantInfo(r.title)?.family &&
-                        item.specs.color === variantInfo(item.title)?.color,
+                        variantInfo(item)?.family === variantInfo(r)?.family &&
+                        item.specs.color === variantInfo(item)?.color,
                     )
                     .sort((a, b) => a.id - b.id)
                     .map((item) => {
-                      const variant = variantInfo(item.title)!;
+                      const variant = variantInfo(item)!;
                       return (
                         <button
                           type="button"
