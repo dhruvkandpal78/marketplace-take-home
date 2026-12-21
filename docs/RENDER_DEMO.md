@@ -49,3 +49,7 @@ In the field selection follow-up, new values for blank fields are preselected. R
 Live smoke on release `a60750ac9df84fedf138b346e2c1ac96f815b9a4` returned HTTP 422 for an invalid item name. A valid MiniLM draft reported omitted line 4 without returning its marketing text. The requests saved no listing.
 
 **Undo last suggestion** restores the values replaced by the most recent apply action in the current editor. Fields manually edited after applying keep their current values. Undo requires no inference request and does not save the listing.
+
+Live Chromium on release `5572076412a55d9d2111d1f1828432d0f149980c` displayed a MiniLM suggestion and left a manually entered title unchecked. Applying the selected description preserved the title and saved nothing.
+
+The request pacing follow-up admits one hosted inference attempt per seller every five seconds. An early repeat returns HTTP 429 with a short `Retry-After` value and leaves manual editing available. The per-seller window is held only in process memory and expires automatically. Buyer requests use their existing path.

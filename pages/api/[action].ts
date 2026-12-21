@@ -41,6 +41,29 @@ function authAllowed() {
   }
   return ++authAttempts <= 48;
 }
+const sellerDraftCooldowns = new Map<number, number>();
+const sellerDraftInterval = 5000;
+
+class SellerDraftCooldown extends Error {
+  constructor(readonly seconds: number) {
+    super(`Try drafting again in ${seconds} ${seconds === 1 ? "second" : "seconds"}, or keep editing manually.`);
+  }
+}
+
+function reserveSellerDraft(sellerId: number) {
+  const now = Date.now();
+  const current = sellerDraftCooldowns.get(sellerId);
+  if (current > now)
+    throw new SellerDraftCooldown(Math.ceil((current - now) / 1000));
+
+  const until = now + sellerDraftInterval;
+  sellerDraftCooldowns.set(sellerId, until);
+  setTimeout(() => {
+    if (sellerDraftCooldowns.get(sellerId) === until)
+      sellerDraftCooldowns.delete(sellerId);
+  }, sellerDraftInterval).unref();
+}
+
 const clients = new Set<NextApiResponse>();
 let latest: any,
   requested = 0;
@@ -253,8 +276,12 @@ export default async function handler(
       }
       const notes = z.string().max(1200).parse(b.notes);
       try {
-        return res.json(await evidence(notes));
+        return res.json(await evidence(notes, () => reserveSellerDraft(u.id)));
       } catch (failure) {
+        if (failure instanceof SellerDraftCooldown) {
+          res.setHeader("Retry-After", failure.seconds);
+          return res.status(429).json({ error: failure.message });
+        }
         if (failure instanceof SellerNotesError)
           return res.status(422).json({ error: failure.message });
         return res.status(503).json({

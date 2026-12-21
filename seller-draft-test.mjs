@@ -26,6 +26,7 @@ async function post(action, data, cookie = "") {
   return {
     status: response.status,
     data: await response.json(),
+    retryAfter: response.headers.get("retry-after"),
     cookie: response.headers.get("set-cookie")?.split(";")[0],
   };
 }
@@ -76,7 +77,8 @@ try {
   assert.equal(busy.data.verdict, "Yes");
   assert.equal(busy.data.model, undefined);
   const burstDraft = await post("draft", { notes: coldNotes }, other.cookie);
-  assert.equal(burstDraft.status, 503);
+  assert.equal(burstDraft.status, 429);
+  assert.ok(Number(burstDraft.retryAfter) > 0 && Number(burstDraft.retryAfter) <= 5);
   assert.equal(burstDraft.data.model, undefined);
   await delay(4200);
 } finally {
@@ -225,6 +227,19 @@ try {
 
   const session = (await page.context().cookies()).find(({ name }) => name === "session");
   const seller = "session=" + session.value;
+  const repeated = page.waitForResponse((res) => res.url().endsWith("/api/draft"));
+  await button("Draft listing").click();
+  const throttled = await repeated;
+  assert.equal(throttled.status(), 429);
+  const retrySeconds = Number(throttled.headers()["retry-after"]);
+  assert.ok(retrySeconds > 0 && retrySeconds <= 5);
+  const retryBody = await throttled.json();
+  assert.equal(retryBody.model, undefined);
+  await page.getByText(retryBody.error, { exact: true }).waitFor();
+  assert.equal(await editorNotes.inputValue(), notes);
+  assert.equal(await title.inputValue(), "Edited fictional charger");
+  assert.equal(await title.isEditable(), true);
+  await delay(retrySeconds * 1000);
   const unclassified = await post("draft", {
     notes: "Delta Edition\nMatte black finish",
     category: "",
@@ -232,8 +247,10 @@ try {
   assert.equal(unclassified.status, 200);
   assert.equal(unclassified.data.values.category, undefined);
   assert.deepEqual(unclassified.data.omittedLines, []);
+  assert.equal(unclassified.data.model, buyerModel);
+  console.log("PASS seller-only Retry-After, manual editing, and reset");
   const burst = await Promise.all([
-    post("draft", { notes }, seller),
+    post("draft", { notes }, other.cookie),
     ...Array.from({ length: 8 }, ask),
   ]);
   assert.ok([200, 503].includes(burst[0].status));
@@ -246,6 +263,8 @@ try {
   assert.equal((await ask()).data.model, buyerModel);
   console.log("PASS concurrent buyer evidence and subsequent MiniLM inference");
 
+  // Let the seller's last admitted request expire before testing absent assets.
+  await delay(5000);
   const weights = ".local/buyer-model/model.onnx";
   renameSync(weights, weights + ".offline");
   try {

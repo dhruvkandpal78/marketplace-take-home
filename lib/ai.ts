@@ -135,7 +135,7 @@ const draft = (allowed: string[], lines: number[]) =>
     details: z.array(z.number().int()).min(1).max(5),
     tags: z.array(z.number().int()).min(1).max(4),
   });
-export async function evidence(notes: string) {
+export async function evidence(notes: string, beforeHostedInference?: () => void) {
   const source = sellerSource(notes);
   if (source.length < 2)
     throw new SellerNotesError(
@@ -149,6 +149,7 @@ export async function evidence(notes: string) {
   if (process.env.RELAY_HOSTED_DEMO === "yes") {
     const [title, ...details] = source;
     sellerItemName(title.fact);
+    beforeHostedInference?.();
     const scores = await rankBuyerSources(
       title.fact,
       details.map(({ fact }) => ({ text: fact })),
