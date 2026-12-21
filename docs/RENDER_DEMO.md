@@ -39,3 +39,5 @@ Live smoke on release `bdf21adfef178bdc35d43b769f28c8af0edc1ac6` returned a Mini
 Live smoke on release `6d0de155a1861356b634cb92b377cd9661dbe635` passed health checks. Sparse notes returned actionable HTTP 422 guidance. The charger fixture returned MiniLM and exact quotes in 5.71 seconds, and seller inventory stayed empty.
 
 The wattage follow-up accepts equivalent W and kW values while keeping each original quote. Different wattages can coexist when each is on its own line with a clear role, such as `Input: 90 W` and `Rated output: 65 W`. Conflicting values for one role or ambiguous mixed ratings require the seller to clarify their notes.
+
+The source coverage follow-up shows only the line numbers of omitted nonblank notes. Sellers can check those lines in the editor and add verified details manually. When the item name gives no clear category cue, the hosted suggestion leaves the editor’s category selection alone.

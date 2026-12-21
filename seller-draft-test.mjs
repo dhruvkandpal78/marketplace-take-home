@@ -127,6 +127,14 @@ try {
   assert.equal(await title.inputValue(), manualTitle);
   assert.equal(await description.inputValue(), manualDescription);
 
+  const shortName = "AC\nUSB-C port";
+  await editorNotes.fill(shortName);
+  const nameRejection = page.waitForResponse((res) => res.url().endsWith("/api/draft"));
+  await button("Draft listing").click();
+  assert.equal((await nameRejection).status(), 422);
+  await page.getByText(/Enter an item name of 4–100 characters/).waitFor();
+  assert.equal(await editorNotes.inputValue(), shortName);
+
   await editorNotes.fill(notes);
   const draft = page.waitForResponse((res) => res.url().endsWith("/api/draft"));
   await button("Draft listing").click();
@@ -140,6 +148,9 @@ try {
   assert.match(suggestion.values.description, /65 W output/);
   assert.doesNotMatch(suggestion.values.description, /warranty/i);
   assert.equal(suggestion.refs.length, 6);
+  assert.deepEqual(suggestion.omittedLines, [7]);
+  assert.doesNotMatch(JSON.stringify(suggestion), /Lifetime warranty/);
+  await page.getByText(/Lines omitted from this suggestion: 7/).waitFor();
   assert.equal(suggestion.verdict, undefined);
   assert.ok(suggestion.refs.some(({ quote }) => quote === "Rated output: 0.065 kW"));
   assert.ok(suggestion.refs.some(({ quote }) => quote === "Input: 90 W"));
@@ -161,6 +172,13 @@ try {
 
   const session = (await page.context().cookies()).find(({ name }) => name === "session");
   const seller = "session=" + session.value;
+  const unclassified = await post("draft", {
+    notes: "Delta Edition\nMatte black finish",
+    category: "",
+  }, seller);
+  assert.equal(unclassified.status, 200);
+  assert.equal(unclassified.data.values.category, undefined);
+  assert.deepEqual(unclassified.data.omittedLines, []);
   const burst = await Promise.all([
     post("draft", { notes }, seller),
     ...Array.from({ length: 8 }, ask),

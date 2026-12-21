@@ -1,4 +1,3 @@
-import categories from "../../lib/categories.json";
 import variants from "../../lib/variants.json";
 import {
   alternativeRequest,
@@ -253,9 +252,8 @@ export default async function handler(
         return res.json(rows[0]);
       }
       const notes = z.string().max(1200).parse(b.notes);
-      const category = z.enum(categories).default("Power").parse(b.category);
       try {
-        return res.json(await evidence(notes, category));
+        return res.json(await evidence(notes));
       } catch (failure) {
         if (failure instanceof SellerNotesError)
           return res.status(422).json({ error: failure.message });

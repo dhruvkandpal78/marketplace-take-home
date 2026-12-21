@@ -1,6 +1,8 @@
 import categories from "./categories.json";
 import {
   SellerNotesError,
+  omittedSellerLines,
+  sellerItemName,
   sellerCategories,
   sellerSource,
   verifySellerDraft,
@@ -133,15 +135,20 @@ const draft = (allowed: string[], lines: number[]) =>
     details: z.array(z.number().int()).min(1).max(5),
     tags: z.array(z.number().int()).min(1).max(4),
   });
-export async function evidence(notes: string, category: string) {
+export async function evidence(notes: string) {
   const source = sellerSource(notes);
   if (source.length < 2)
     throw new SellerNotesError(
       "Enter an item name and at least one factual detail on separate lines, such as a connector, size, or material.",
     );
   const allowed = sellerCategories(source, categories);
+  function assemble(plan: Parameters<typeof verifySellerDraft>[0], usedModel: string) {
+    const result = verifySellerDraft(plan, source);
+    return { ...result, model: usedModel, omittedLines: omittedSellerLines(notes, result.refs) };
+  }
   if (process.env.RELAY_HOSTED_DEMO === "yes") {
     const [title, ...details] = source;
+    sellerItemName(title.fact);
     const scores = await rankBuyerSources(
       title.fact,
       details.map(({ fact }) => ({ text: fact })),
@@ -158,12 +165,12 @@ export async function evidence(notes: string, category: string) {
       .sort((a, b) => b.score - a.score);
     const plan = {
       titleLine: title.line,
-      category: allowed.length === 1 ? allowed[0] : category,
+      category: allowed.length === 1 ? allowed[0] : undefined,
       details: ranked.slice(0, 5).map(({ line }) => line),
       tags: ranked.filter(({ fact }) => fact.length <= 35).slice(0, 4)
         .map(({ line }) => line),
     };
-    return { ...verifySellerDraft(plan, source), model: buyerModel };
+    return assemble(plan, buyerModel);
   }
   if (!localModel) throw Error("Local model unavailable");
   const plan = await infer(
@@ -176,7 +183,7 @@ export async function evidence(notes: string, category: string) {
       source.map((x) => x.line),
     ),
   );
-  return { ...verifySellerDraft(plan, source), model };
+  return assemble(plan, model);
 }
 const selectedSource = z.strictObject({
   citation: z.number().int().min(0),

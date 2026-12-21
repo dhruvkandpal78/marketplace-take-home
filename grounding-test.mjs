@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sellerSource, verifySellerDraft } from "./lib/seller-draft.mjs";
+import { omittedSellerLines, sellerItemName, sellerSource, verifySellerDraft } from "./lib/seller-draft.mjs";
 import {
   buyerFact,
   buyerSources,
@@ -37,6 +37,20 @@ test("seller draft is assembled from cited fixture facts only", () => {
       ),
     /source/i,
   );
+});
+
+test("seller draft counts omitted nonblank lines without exposing their text", () => {
+  const notes = "Desk charger\r\n\r\nUSB-C port\r\nLifetime warranty\r\nMatte finish\r\n";
+  const proposal = verifySellerDraft(
+    { titleLine: 1, details: [3], tags: [] },
+    sellerSource(notes),
+  );
+  assert.deepEqual(omittedSellerLines(notes, proposal.refs), [4, 5]);
+  assert.doesNotMatch(JSON.stringify(proposal), /warranty|Matte finish/);
+  assert.equal(proposal.values.category, undefined);
+  for (const name of ["AC", "!!!?", "x".repeat(101)]) {
+    assert.throws(() => sellerItemName(name), /4–100 characters/);
+  }
 });
 
 test("seller draft preserves equivalent ratings and separately labeled input and output", () => {

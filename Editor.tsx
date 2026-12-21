@@ -64,7 +64,7 @@ export default function Editor({
           setDraftError(null);
           run(
             "draft",
-            { notes, category: f.category },
+            { notes },
             (r) => show({ ...r, notes }),
             (message) => setDraftError({ notes, message }),
           );
@@ -84,12 +84,16 @@ export default function Editor({
                 : ""}
             </div>
           ))}
+          {refs.omittedLines.length > 0 && (
+            <p>
+              Lines omitted from this suggestion: {refs.omittedLines.join(", ")}.
+              Check those notes and add any verified details manually.
+            </p>
+          )}
           <h3>Review the suggested listing</h3>
           <p>{refs.values.title}</p>
           <p>{refs.values.description}</p>
-          <p>
-            {refs.values.category} · {refs.values.tags}
-          </p>
+          <p>{[refs.values.category, refs.values.tags].filter(Boolean).join(" · ")}</p>
           {replacedFields.length > 0 && (
             <p id="draft-replacement">This replaces your current {replacedFields.join(", ")}.</p>
           )}
