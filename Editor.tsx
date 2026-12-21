@@ -30,13 +30,21 @@ export default function Editor({
   const [notes, write] = useState("");
   const [invalidSpecs, setInvalidSpecs] = useState(false);
   const [refs, show] = useState<any>(null);
-  const [used, setUsed] = useState<any>(null);
+  const [used, setUsed] = useState<{ suggestion: unknown; fields: string[] } | null>(null);
+  const [choices, setChoices] = useState<Record<string, { current: string; include: boolean }>>({});
   const [draftError, setDraftError] = useState<{ notes: string; message: string } | null>(null);
   const [approved, approve] = useState("");
   const current = JSON.stringify([notes, f, specs]);
-  const replacedFields = refs && Object.keys(refs.values).filter(
-    (key) => f[key] && f[key] !== refs.values[key],
-  );
+  const suggestedFields = refs
+    ? ["title", "description", "category", "tags"].filter(
+        (key) => refs.values[key],
+      )
+    : [];
+  const selectedFields = suggestedFields.filter((key) => {
+    if (f[key] === refs.values[key]) return false;
+    const choice = choices[key];
+    return choice?.current === f[key] ? choice.include : !f[key];
+  });
   const change = (key, value) => set({ ...f, [key]: value });
   return (
     <section aria-busy={pending}>
@@ -61,6 +69,7 @@ export default function Editor({
         disabled={pending || !notes.trim()}
         onClick={() => {
           show(null);
+          setChoices({});
           setDraftError(null);
           run(
             "draft",
@@ -79,7 +88,9 @@ export default function Editor({
           {refs.refs.map((x) => (
             <div key={x.key + ":" + x.line}>
               L{x.line} · {x.quote}
-              {used === refs && f[x.key] !== refs.values[x.key]
+              {used?.suggestion === refs &&
+              used.fields.includes(x.key) &&
+              f[x.key] !== refs.values[x.key]
                 ? " (edited, recheck manually)"
                 : ""}
             </div>
@@ -90,23 +101,43 @@ export default function Editor({
               Check those notes and add any verified details manually.
             </p>
           )}
-          <h3>Review the suggested listing</h3>
-          <p>{refs.values.title}</p>
-          <p>{refs.values.description}</p>
-          <p>{[refs.values.category, refs.values.tags].filter(Boolean).join(" · ")}</p>
-          {replacedFields.length > 0 && (
-            <p id="draft-replacement">This replaces your current {replacedFields.join(", ")}.</p>
-          )}
+          <fieldset style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+            <legend>Choose which suggested fields to apply</legend>
+            {suggestedFields.map((key) => (
+              <div key={key}>
+                <label>
+                  <input
+                    type="checkbox"
+                    style={{ width: "auto", display: "inline" }}
+                    checked={selectedFields.includes(key)}
+                    disabled={pending || f[key] === refs.values[key]}
+                    aria-describedby={`suggested-${key}`}
+                    onChange={(e) =>
+                      setChoices({
+                        ...choices,
+                        [key]: { current: f[key], include: e.target.checked },
+                      })
+                    }
+                  />{" "}
+                  Use suggested {key}
+                </label>
+                <p id={`suggested-${key}`}>{refs.values[key]}</p>
+              </div>
+            ))}
+          </fieldset>
           <button
-            disabled={pending}
-            aria-describedby={replacedFields.length ? "draft-replacement" : undefined}
+            disabled={pending || selectedFields.length === 0}
             onClick={() => {
-              set((fields) => ({ ...fields, ...refs.values }));
-              setUsed(refs);
+              const selectedValues = Object.fromEntries(
+                selectedFields.map((key) => [key, refs.values[key]]),
+              );
+              set((fields) => ({ ...fields, ...selectedValues }));
+              setUsed({ suggestion: refs, fields: selectedFields });
+              setChoices({});
               approve("");
             }}
           >
-            {replacedFields.length ? "Replace fields with suggestion" : "Use editable suggestion"}
+            Apply selected fields
           </button>
         </aside>
       )}

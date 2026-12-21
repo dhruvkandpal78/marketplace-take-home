@@ -92,14 +92,16 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
 });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const title = page.getByLabel("title", { exact: true });
   const description = page.getByLabel("description", { exact: true });
   const editorNotes = page.getByLabel(/Draft from product notes/);
   const writes = [];
+  let browserDraftRequests = 0;
   page.on("request", (req) => {
     if (/\/api\/(save|publish)$/.test(req.url())) writes.push(req.url());
+    if (req.url().endsWith("/api/draft")) browserDraftRequests++;
   });
 
   await page.goto(base);
@@ -115,6 +117,10 @@ try {
   const tooFew = "Compact USB-C desk charger\nLifetime warranty";
   await title.fill(manualTitle);
   await description.fill(manualDescription);
+  const category = page.getByRole("combobox", { name: /^category/ });
+  await category.selectOption("Home");
+  const stock = page.getByLabel("stock", { exact: true });
+  await stock.fill("2");
   await editorNotes.fill(tooFew);
   const rejection = page.waitForResponse((res) => res.url().endsWith("/api/draft"));
   await button("Draft listing").click();
@@ -160,15 +166,41 @@ try {
   assert.equal(await editorNotes.inputValue(), notes);
   assert.equal(await title.inputValue(), manualTitle);
   assert.equal(await description.inputValue(), manualDescription);
-  const replace = button("Replace fields with suggestion");
-  assert.equal(await replace.getAttribute("aria-describedby"), "draft-replacement");
-  await page.getByText("This replaces your current title, description.", { exact: true }).waitFor();
-  await replace.click();
-  assert.equal(await title.inputValue(), suggestion.values.title);
+  const useTitle = page.getByRole("checkbox", { name: "Use suggested title" });
+  const useDescription = page.getByRole("checkbox", { name: "Use suggested description" });
+  const useCategory = page.getByRole("checkbox", { name: "Use suggested category" });
+  const useTags = page.getByRole("checkbox", { name: "Use suggested tags" });
+  assert.equal(await useTitle.isChecked(), false);
+  assert.equal(await useDescription.isChecked(), false);
+  assert.equal(await useCategory.isChecked(), false);
+  assert.equal(await useTags.isChecked(), true);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const beforeApply = browserDraftRequests;
+  await button("Draft listing").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await useTitle.evaluate((el) => el === document.activeElement), true);
+  await page.keyboard.press("Tab");
+  assert.equal(await useDescription.evaluate((el) => el === document.activeElement), true);
+  await page.keyboard.press("Space");
+  assert.equal(await useDescription.isChecked(), true);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await useTags.evaluate((el) => el === document.activeElement), true);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  const apply = button("Apply selected fields");
+  assert.equal(await apply.evaluate((el) => el === document.activeElement), true);
+  await page.keyboard.press("Enter");
+  assert.equal(await title.inputValue(), manualTitle);
+  assert.equal(await description.inputValue(), suggestion.values.description);
+  assert.equal(await category.inputValue(), "Home");
+  assert.equal(await page.getByLabel("tags", { exact: true }).inputValue(), "");
+  assert.equal(await stock.inputValue(), "2");
+  assert.equal(browserDraftRequests, beforeApply);
   await title.fill("Edited fictional charger");
   assert.equal(await button("Save private draft").isDisabled(), true);
   assert.deepEqual(writes, []);
-  console.log("PASS actionable note validation, real MiniLM evidence, and explicit field replacement");
+  console.log("PASS actionable note validation, exact MiniLM evidence, and mobile keyboard field selection");
 
   const session = (await page.context().cookies()).find(({ name }) => name === "session");
   const seller = "session=" + session.value;
@@ -204,7 +236,7 @@ try {
     assert.equal(body.model, undefined);
     await page.getByText(body.error, { exact: true }).waitFor();
     assert.match(body.error, /temporarily unavailable.*editing manually/);
-    assert.equal(await button("Replace fields with suggestion").count(), 0);
+    assert.equal(await button("Apply selected fields").count(), 0);
     assert.equal(await editorNotes.inputValue(), notes);
     assert.equal(await title.inputValue(), "Edited fictional charger");
     assert.equal(await description.inputValue(), suggestion.values.description);

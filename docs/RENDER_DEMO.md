@@ -41,3 +41,7 @@ Live smoke on release `6d0de155a1861356b634cb92b377cd9661dbe635` passed health c
 The wattage follow-up accepts equivalent W and kW values while keeping each original quote. Different wattages can coexist when each is on its own line with a clear role, such as `Input: 90 W` and `Rated output: 65 W`. Conflicting values for one role or ambiguous mixed ratings require the seller to clarify their notes.
 
 The source coverage follow-up shows only the line numbers of omitted nonblank notes. Sellers can check those lines in the editor and add verified details manually. When the item name gives no clear category cue, the hosted suggestion leaves the editor’s category selection alone.
+
+Live smoke on release `5e43ab18401dabb30880cb327c99eeb6bc33c032` accepted equivalent 65 W and 0.065 kW outputs and a separately labeled input with exact MiniLM source quotes. A conflicting output returned HTTP 422. Neither request saved a listing.
+
+In the field selection follow-up, new values for blank fields are preselected. Replacing an existing field requires selecting that field explicitly. Applying selected fields changes the editor only, with no new inference request. Review and save remain separate actions.
