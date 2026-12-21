@@ -2,7 +2,7 @@
 
 A local Next.js and PostgreSQL marketplace with live auctions, fixed listings, Buy Now, mock payments and two optional local inference tools. AI-assisted implementation for Dhruv Kandpal’s assessment. The candidate should review and be ready to explain the decisions below. No real payments, shipping or email. The [public Render demo](https://relay-marketplace-demo.onrender.com/) is browseable without a site password; the hosted build does not run local AI. Follow the local setup below to exercise both AI features.
 
-[Reviewer checklist](docs/SUBMISSION.md) · [Implemented architecture](docs/IMPLEMENTATION.md) · [Artwork provenance](docs/ARTWORK.md)
+[Reviewer checklist](docs/SUBMISSION.md) · [Implemented architecture](docs/IMPLEMENTATION.md) · [Artwork provenance](docs/ARTWORK.md) · [Verification](docs/VERIFICATION.md)
 
 ## Start here
 
@@ -12,7 +12,7 @@ From a clean clone on **non-root Linux x64 with Node 24, npm, Bash and curl**, u
 npm ci && npm run demo
 ```
 
-Open [Relay](http://127.0.0.1:3000). This uses the optional Linux PostgreSQL 17.5 binary package to run a real persistent cluster in .local/demo. Stop with Ctrl+C. Run one local mode at a time. Only use this on a trusted development machine. The loopback database uses trust authentication. Do not expose it or use real data.
+If your default npm cache is read-only, use `npm ci --cache .local/npm-cache` before `npm run demo`. Open [Relay](http://127.0.0.1:3000). This uses the optional Linux PostgreSQL 17.5 binary package to run a real persistent cluster in .local/demo. Stop with Ctrl+C. Run one local mode at a time. Only use this on a trusted development machine. The loopback database uses trust authentication. Do not expose it or use real data.
 
 **Compose alternative** for Docker Compose v2 (configuration supplied, Docker unavailable on the test machine).
 
