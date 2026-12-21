@@ -1,9 +1,11 @@
+import { seedRetail } from "./retail-seed.mjs";
 import { pool, tx, hash, matches } from "./lib/db.mjs";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 const hosted = process.env.RELAY_HOSTED_DEMO === "yes";
-const sellerPass = process.env.RELAY_SELLER_PASSWORD;
-if (hosted && (!sellerPass || sellerPass.length < 20)) throw Error("Hosted seller password is required");
+const sellerPassword = process.env.RELAY_SELLER_PASSWORD;
+if (hosted && (!sellerPassword || sellerPassword.length < 20 || sellerPassword === "counterpoint"))
+  throw Error("Set a unique RELAY_SELLER_PASSWORD of at least 20 characters");
 const fresh = process.argv.includes("--confirm-new-batch");
 await tx(async (c) => {
   await c.query("select pg_advisory_xact_lock(183348)");
@@ -15,6 +17,10 @@ await tx(async (c) => {
   )
     throw Error("Demo only");
   await c.query(readFileSync("schema.sql", "utf8"));
+  const db = (await c.query("select current_database() db")).rows[0].db;
+  const isDemo =
+    (process.env.DEMO === "yes" && db === "market_demo") ||
+    db === "market_test";
   if (hosted) {
     // Move the two old shared buyer fixtures off the publicly known password.
     // Existing private bids and orders remain; their old sessions stop working.
@@ -29,13 +35,16 @@ await tx(async (c) => {
       await c.query("delete from sessions where uid=$1", [buyer.id]);
     }
   }
-  if (!fresh && (await c.query("select 1 from users limit 1")).rowCount) return;
+  if (!fresh && (await c.query("select 1 from users limit 1")).rowCount) {
+    if (isDemo) await seedRetail(c);
+    return;
+  }
   for (const name of ["studio", "maya", "leo"])
     await c.query(
       "insert into users(email,password,role) values($1,$2,$3) on conflict do nothing",
       [
         name + "@demo.test",
-        hash(hosted ? (name === "studio" ? sellerPass : randomBytes(32).toString("hex")) : "counterpoint"),
+        hash(hosted ? (name === "studio" ? sellerPassword : randomBytes(32).toString("hex")) : "counterpoint"),
         name === "studio" ? "admin" : "buyer",
       ],
     );
@@ -88,5 +97,6 @@ values((select id from users where email='studio@demo.test'),$1,$2,$3,$4,$5,$6,$
     );
     if (i < 3) console.log(row.rows[0]);
   }
+  if (isDemo) await seedRetail(c);
 });
 await pool.end();

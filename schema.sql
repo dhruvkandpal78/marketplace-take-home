@@ -10,3 +10,17 @@ create index if not exists due on items(ends) where outcome is null and kind!='f
 create table if not exists bids(id serial primary key, auction_id int not null references items, buyer int not null references users,amount_minor int not null check(amount_minor>0),placed timestamptz not null,unique(auction_id,amount_minor));
 create table if not exists orders(id serial primary key,buyer int not null references users,item int not null references items,title text not null,amount int not null check(amount>0),won boolean not null,paid boolean not null,created timestamptz default now());
 create unique index if not exists one_win on orders(item) where won;
+
+create table if not exists bid_receipts (
+  buyer int not null references users,
+  auction_id int not null references items,
+  request_key varchar(128) not null,
+  bid_id int not null unique references bids,
+  result jsonb not null check (jsonb_typeof(result) = 'object'),
+  primary key (buyer, auction_id, request_key)
+);
+
+create table if not exists demo_upgrades (key text primary key);
+
+alter table orders add column if not exists listing_color text;
+alter table orders add column if not exists listing_category text;

@@ -20,7 +20,7 @@ async function open(name) {
   p.setDefaultTimeout(12000);
   p.on("pageerror", (e) => console.log("page error", e.message));
   await p.goto(site);
-  await p.getByText("Sign in", { exact: true }).click();
+  await p.getByRole("button", { name: "Account", exact: true }).click();
   await p.locator("[name=email]").fill(name + "@demo.test");
   await p.locator("[name=password]").fill("counterpoint");
   await p.locator("form button").first().click();
@@ -75,7 +75,7 @@ async function capture() {
 const movie = recording ? capture() : null;
 const click = (p, text) =>
   p.getByRole("button", { name: text, exact: true }).click();
-const search = (p, text) => p.getByLabel("Search").fill(text);
+const search = (p, text) => p.getByLabel("Search", { exact: true }).fill(text);
 const card = (p, text) =>
   p.locator(".card").filter({ hasText: text }).first().click();
 try {
@@ -97,7 +97,7 @@ try {
   await search(a, "charger");
   await b.getByLabel("Sort").selectOption("Ending soon");
   await until(14);
-  await a.getByLabel("Category").selectOption("Power");
+  await a.getByLabel("Category", { exact: true }).selectOption("Power");
   note(
     "Maya filters by category and keyword. Leo sorts by the server deadline.",
   );
@@ -131,7 +131,8 @@ try {
     "The high bid is visible without reloading. Each buyer sees auction-local bidder numbers.",
   );
   await until(89);
-  await a.getByPlaceholder("45 W or USB-C").fill("45 W");
+  await click(a, "Ask Relay");
+  await a.getByPlaceholder("Ask about this product").fill("45 W");
   note(
     "Buyer check  /  Qwen selects the spec. Code compares the exact power rating against the minimum.",
   );
@@ -140,9 +141,10 @@ try {
   await a.getByText("Compatible", { exact: true }).waitFor({ timeout: 48000 });
   await until(112);
   note("An undocumented Bluetooth requirement should return Unknown.");
-  await a.getByPlaceholder("45 W or USB-C").fill("Bluetooth");
+  await a.getByPlaceholder("Ask about this product").fill("Bluetooth");
   await click(a, "Check compatibility");
   await a.getByText("Unknown", { exact: true }).waitFor();
+  await click(a, "Minimize");
   await until(127);
   right = s;
   await click(s, "Sell");
@@ -166,7 +168,9 @@ try {
   await until(173);
   right = b;
   await click(a, "Market");
-  await a.getByLabel("Category").selectOption("All categories");
+  await a
+    .getByLabel("Category", { exact: true })
+    .selectOption("All categories");
   await search(a, "");
   note(
     "Checkout  /  A cart does not reserve stock. Each line is rechecked under lock.",
@@ -186,8 +190,10 @@ try {
   await a.getByRole("button", { name: /Buy Now/ }).click();
   await until(215);
   await click(a, "Cart · 2");
+  await click(a, "Review checkout");
   await until(225);
-  await a.getByRole("button", { name: /Mock checkout/ }).click();
+  await click(a, "Confirm demo payment");
+  await click(a, "View orders");
   await a.getByText("Paid · demo").first().waitFor();
   note(
     "Both purchases commit together. No card, shipment or external service is involved.",

@@ -7,6 +7,8 @@ type Spot = {
   listingId: number;
   x: number;
   y: number;
+  width: number;
+  height: number;
 };
 type Campaign = {
   art: string;
@@ -21,10 +23,42 @@ export const campaign: Campaign = {
   height: 1086,
   alt: "Studio collection with headphones, camera, keyboard and compact charger",
   spots: [
-    { label: "Headphones", category: "Audio", listingId: 26, x: 25, y: 24 },
-    { label: "Camera", category: "Cameras", listingId: 27, x: 81, y: 30 },
-    { label: "Charger", category: "Power", listingId: 25, x: 18, y: 53 },
-    { label: "Keyboard", category: "Computing", listingId: 28, x: 82, y: 63 },
+    {
+      label: "Headphones",
+      category: "Audio",
+      listingId: 26,
+      x: 25,
+      y: 23,
+      width: 18,
+      height: 29,
+    },
+    {
+      label: "Camera",
+      category: "Cameras",
+      listingId: 27,
+      x: 81,
+      y: 31,
+      width: 16,
+      height: 16,
+    },
+    {
+      label: "Charger",
+      category: "Power",
+      listingId: 25,
+      x: 18,
+      y: 53,
+      width: 10,
+      height: 11,
+    },
+    {
+      label: "Keyboard",
+      category: "Computing",
+      listingId: 28,
+      x: 82,
+      y: 63,
+      width: 24,
+      height: 16,
+    },
   ],
 };
 type Stock = {
@@ -99,31 +133,19 @@ export default function CampaignPhoto({
           <a
             key={spot.category}
             className="spot"
-            style={{ left: spot.x + "%", top: spot.y + "%" }}
+            style={{
+              left: spot.x + "%",
+              top: spot.y + "%",
+              width: spot.width + "%",
+              height: spot.height + "%",
+            }}
             href={"#item-" + spot.listingId}
             aria-label={"View " + title}
             title={title}
             onClick={(e) => follow(e, spot)}
-          >
-            <span aria-hidden>+</span>
-          </a>
+          ></a>
         ))}
       </div>
-      {live.length > 0 && (
-        <div className="pictured">
-          <b>In this photo</b>
-          {live.map(({ spot, title }) => (
-            <a
-              key={spot.category}
-              href={"#item-" + spot.listingId}
-              aria-label={spot.label + " — " + title}
-              onClick={(e) => follow(e, spot)}
-            >
-              {spot.label}
-            </a>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import categories from "./lib/categories.json";
 import { useState } from "react";
 export default function Editor({ initial, run, done }) {
   const [f, set] = useState<any>({
@@ -19,6 +20,9 @@ export default function Editor({ initial, run, done }) {
   const [specs, edit] = useState(JSON.stringify(initial.specs || {}));
   const [notes, write] = useState("");
   const [refs, show] = useState<any>(null);
+  const [used, setUsed] = useState(false);
+  const [approved, approve] = useState("");
+  const current = JSON.stringify([notes, f, specs]);
   const change = (key, value) => set({ ...f, [key]: value });
   return (
     <section>
@@ -40,14 +44,13 @@ export default function Editor({ initial, run, done }) {
       <button
         onClick={() =>
           run("draft", { notes }, (r) => {
-            show(r);
-            set({ ...f, ...r.values });
+            show({ ...r, notes });
           })
         }
       >
         Check evidence
       </button>
-      {refs && (
+      {refs && refs.notes === notes && (
         <aside>
           {refs.model} · source notes
           {refs.refs.map((x) => (
@@ -58,6 +61,18 @@ export default function Editor({ initial, run, done }) {
                 : ""}
             </div>
           ))}
+          <h3>Editable suggestion</h3>
+          <p>{refs.values.title}</p>
+          <p>{refs.values.description}</p>
+          <button
+            onClick={() => {
+              set({ ...f, ...refs.values });
+              setUsed(true);
+              approve("");
+            }}
+          >
+            Use editable suggestion
+          </button>
         </aside>
       )}
       <div className="fields">
@@ -68,7 +83,7 @@ export default function Editor({ initial, run, done }) {
           </label>
         ))}
         {Object.entries({
-          category: ["Power", "Audio", "Cameras", "Computing"],
+          category: categories,
           kind: ["fixed", "auction", "hybrid"],
         }).map(([k, v]) => (
           <label key={k}>
@@ -133,7 +148,19 @@ export default function Editor({ initial, run, done }) {
             </label>
           ))}
       </div>
+      {used && (
+        <label>
+          <input
+            type="checkbox"
+            style={{ width: "auto", display: "inline" }}
+            checked={approved === current}
+            onChange={(e) => approve(e.target.checked ? current : "")}
+          />{" "}
+          I reviewed the final fields and verified the product claims.
+        </label>
+      )}
       <button
+        disabled={used && approved !== current}
         onClick={() => {
           const { id, version, owner, outcome, ...fields } = f;
           let parsed;

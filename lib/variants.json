@@ -1,0 +1,42 @@
+{
+  "Canvas utility overshirt": {
+    "family": "Canvas utility overshirt",
+    "color": "Tobacco",
+    "swatch": "#815435"
+  },
+  "Sand canvas utility overshirt": {
+    "family": "Canvas utility overshirt",
+    "color": "Sand",
+    "swatch": "#bcaa80"
+  },
+  "Clay canvas low-tops": {
+    "family": "Canvas low-tops",
+    "color": "Clay",
+    "swatch": "#aa755c"
+  },
+  "Navy canvas low-tops": {
+    "family": "Canvas low-tops",
+    "color": "Navy",
+    "swatch": "#343d52"
+  },
+  "Smoke round-frame sunglasses": {
+    "family": "Round-frame sunglasses",
+    "color": "Charcoal",
+    "swatch": "#373a3d"
+  },
+  "Amber round-frame sunglasses": {
+    "family": "Round-frame sunglasses",
+    "color": "Amber",
+    "swatch": "#89532c"
+  },
+  "Midnight dual-camera smartphone": {
+    "family": "Dual-camera smartphone",
+    "color": "Midnight",
+    "swatch": "#344452"
+  },
+  "Silver dual-camera smartphone": {
+    "family": "Dual-camera smartphone",
+    "color": "Silver",
+    "swatch": "#b8bec3"
+  }
+}

@@ -1,10 +1,11 @@
+import categories from "./categories.json";
 import { z } from "zod";
 import { lock, requireState, tx } from "./db.mjs";
 const money = z.number().int().min(1).max(1000000000);
 const listing = z.strictObject({
   title: z.string().trim().min(1).max(100),
   description: z.string().min(1).max(900),
-  category: z.enum(["Power", "Audio", "Computing", "Cameras"]),
+  category: z.enum(categories),
   tags: z.string().max(200),
   specs: z.record(
     z.string().regex(/^[a-zA-Z]+$/),

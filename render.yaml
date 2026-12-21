@@ -13,6 +13,8 @@ services:
         value: 24.17.0
       - key: RELAY_HOSTED_DEMO
         value: "yes"
+      - key: DEMO
+        value: "yes"
       - key: MODEL_URL
         value: http://127.0.0.1:1
       - key: RELAY_SELLER_PASSWORD

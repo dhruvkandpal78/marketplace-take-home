@@ -1,3 +1,5 @@
+import { seedRetail } from "./retail-seed.mjs";
+import { tx } from "./lib/db.mjs";
 import assert from "node:assert/strict";
 import { pool } from "./lib/db.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -6,10 +8,14 @@ assert.equal(
   "market_test",
 );
 const base = process.env.TEST_URL || "http://127.0.0.1:3000";
-async function post(cookie, route, data = {}) {
+async function post(cookie, route, data = {}, key = crypto.randomUUID()) {
   const r = await fetch(base + "/api/" + route, {
     method: "POST",
-    headers: { cookie, "content-type": "application/json" },
+    headers: {
+      cookie,
+      ...(route === "bid" ? { "Idempotency-Key": key } : {}),
+      "content-type": "application/json",
+    },
     body: JSON.stringify(data),
   });
   return {
@@ -229,4 +235,196 @@ assert.equal(
   "buyer",
 );
 console.log("PASS signup, scoped editing, stale versions, masked history");
+const replayId = await lot(90, "auction", 0);
+const before = await item(replayId);
+const key = crypto.randomUUID();
+const replay = (amount = 10000) =>
+  post(a, "bid", { id: replayId, amount }, key);
+await pool.query(
+  `alter table bid_receipts add constraint simulate_failure check (auction_id <> ${replayId})`,
+);
+try {
+  assert.equal((await replay()).status, 500);
+} finally {
+  await pool.query("alter table bid_receipts drop constraint simulate_failure");
+}
+assert.deepEqual(await item(replayId), before);
+const [accepted, duplicate] = await Promise.all([replay(), replay()]);
+assert.equal(accepted.status, 200);
+assert.deepEqual(duplicate, accepted);
+assert.equal(Date.parse(accepted.data.ends) - before.ends, 120000);
+assert.equal((await item(replayId)).version, before.version + 1);
+assert.equal((await replay(10500)).status, 409);
+await pool.query(
+  "update items set ends=now()-interval '1 second' where id=$1",
+  [replayId],
+);
+await sleep(1400);
+const closed = await item(replayId);
+assert.equal(closed.outcome, "sold");
+assert.deepEqual(await replay(), accepted);
+assert.deepEqual(await item(replayId), closed);
+assert.equal(
+  (await pool.query("select id from bids where auction_id=$1", [replayId]))
+    .rowCount,
+  1,
+);
+console.log(
+  "PASS bid receipt rollback, concurrent replay and replay after close",
+);
+// Recreate the prior inventory state in this disposable database.
+await pool.query("delete from items where tags like 'retail demo%'");
+await pool.query(
+  "delete from demo_upgrades where key like 'retail-catalogue-v%' or key like 'retail-facts-v%'",
+);
+const oldListings = (await pool.query("select * from items order by id")).rows;
+const oldOrders = (await pool.query("select * from orders order by id")).rows;
+for (let attempt = 0; attempt < 2; attempt++) await tx(seedRetail);
+const retailRows = (
+  await pool.query("select * from items where tags like 'retail demo%'")
+).rows;
+assert.equal(retailRows.length, 14);
+assert.equal(retailRows.filter((item) => item.kind === "auction").length, 4);
+assert.deepEqual(
+  (
+    await pool.query(
+      "select * from items where tags not like 'retail demo%' order by id",
+    )
+  ).rows,
+  oldListings,
+);
+assert.deepEqual(
+  (await pool.query("select * from orders order by id")).rows,
+  oldOrders,
+);
+console.log("PASS non-destructive retail assortment upgrade and rerun");
+const overshirt = retailRows.find((x) => x.category === "Apparel");
+const phone = retailRows.find(
+  (x) => x.category === "Smartphones" && x.kind === "auction",
+);
+const ask = (item, question) =>
+  post(a, "check", { id: item.id, version: item.version, question });
+const knownColor = await ask(overshirt, "What color is it?");
+assert.equal(knownColor.status, 200);
+assert.match(knownColor.data.reason, /Tobacco/);
+assert.equal(knownColor.data.verdict, undefined);
+assert.equal(knownColor.data.evidence[0].label, "Listed color");
+const legacyColor = await item(1);
+const unknownColor = await ask(legacyColor, "Does it come in blue?");
+assert.equal(unknownColor.data.reason, "This listing doesn’t say.");
+const fits = await ask(phone, "Recommend alternatives under ₹20000 with USB-C");
+assert.equal(fits.data.recommendations.length, 2);
+assert.match(fits.data.recommendations[0].title, /Midnight dual-camera/);
+assert.match(fits.data.recommendations[0].why, /USB-C/);
+const noMatch = await ask(phone, "Recommend alternatives under ₹500");
+assert.match(noMatch.data.reason, /couldn’t find/);
+assert.equal(
+  (await ask(phone, "Recommend waterproof alternatives")).data.recommendations,
+  undefined,
+);
+await pool.query("update items set stock=0 where id=any($1::int[])", [
+  fits.data.recommendations.map((item) => item.id),
+]);
+assert.equal(
+  (await ask(phone, "Recommend alternatives under ₹20000")).data
+    .recommendations,
+  undefined,
+);
+const eyewear = retailRows.find(
+  (row) => row.title === "Smoke round-frame sunglasses",
+);
+assert.match(
+  (await ask(eyewear, "plastic or metal")).data.reason,
+  /made of acetate/i,
+);
+const lamp = retailRows.find((row) => row.category === "Home");
+const tote = retailRows.find((row) => row.category === "Bags");
+assert.match(
+  (await ask(eyewear, "How wide is the bridge?")).data.reason,
+  /20 mm/,
+);
+assert.match(
+  (await ask(eyewear, "Are these free size?")).data.reason,
+  /one size/,
+);
+assert.match(
+  (await ask(lamp, "What is the color temperature?")).data.reason,
+  /3000 K/,
+);
+assert.match(
+  (await ask(lamp, "Is the light cool or warm?")).data.reason,
+  /warm white/i,
+);
+assert.match(
+  (await ask(tote, "Will my laptop fit?")).data.reason,
+  /doesn’t say/,
+);
+assert.match((await ask(tote, "What is its capacity?")).data.reason, /14 L/);
+const sand = retailRows.find(
+  (row) => row.title === "Sand canvas utility overshirt",
+);
+const tobaccoBefore = await item(overshirt.id);
+const variantCheckout = await post(a, "checkout", {
+  cart: [{ id: sand.id, price: sand.price, version: sand.version }],
+});
+assert.equal(variantCheckout.status, 200);
+assert.equal((await item(sand.id)).stock, sand.stock - 1);
+assert.deepEqual(await item(overshirt.id), tobaccoBefore);
+const ordered = (await post(a, "orders")).data.find(
+  (order) => order.id === variantCheckout.data.orderIds[0],
+);
+assert.equal(ordered.listing_color, "Sand");
+assert.equal(ordered.title, sand.title);
+assert.equal(ordered.category, "Apparel");
+console.log(
+  "PASS variant checkout decrements only its inventory and snapshots exact color",
+);
+console.log(
+  "PASS product facts, listed color, scoped recommendations, budget and stock filters",
+);
+assert.equal((await post("", "my-bids")).status, 401);
+assert.equal((await post(s, "my-bids")).status, 403);
+const groupedId = await lot(240, "auction", 0);
+const activity = (cookie, id) =>
+  post(cookie, "my-bids").then((result) =>
+    result.data.find((row) => row.id === id),
+  );
+assert.equal(await activity(a, groupedId), undefined);
+assert.equal(await bid(a, groupedId, 10000), 200);
+assert.equal(await bid(b, groupedId, 10500), 200);
+assert.equal(await bid(a, groupedId, 11000), 200);
+const mine = await activity(a, groupedId);
+const theirs = await activity(b, groupedId);
+assert.equal(mine.status, "Leading");
+assert.equal(mine.high, 11000);
+assert.equal(mine.latest, 11000);
+assert.deepEqual(
+  mine.history.map((entry) => entry.amount),
+  [11000, 10000],
+);
+assert.ok(
+  mine.history.every(
+    (entry) => Object.keys(entry).sort().join(",") === "amount,placed",
+  ),
+);
+assert.equal(theirs.status, "Outbid");
+assert.deepEqual(
+  theirs.history.map((entry) => entry.amount),
+  [10500],
+);
+assert.equal((await activity(last, id)).status, "Won");
+assert.equal((await activity(first, id)).status, "Ended");
+assert.equal((await activity(a, miss)).status, "No sale");
+await pool.query(
+  "update items set ends=clock_timestamp()-interval '1 second' where id=$1",
+  [groupedId],
+);
+const afterDeadline = await activity(a, groupedId);
+assert.ok(["Awaiting settlement", "Won"].includes(afterDeadline.status));
+await sleep(1300);
+assert.equal((await activity(a, groupedId)).status, "Won");
+assert.equal((await activity(b, groupedId)).status, "Ended");
+console.log(
+  "PASS buyer-only grouped My Bids, private history, leading, outbid, won, ended and no sale",
+);
 await pool.end();

@@ -23,15 +23,17 @@ async function run(name, path, input) {
   return data;
 }
 for (let i = 0; i < Number(process.env.RUNS || 1); i++) {
-  assert.equal(
-    (
-      await run("studio", "draft", {
-        notes:
-          "Title: Orbit charger\nDescription: Compact 65 W adapter\nCategory: Power\nTags: USB-C",
-      })
-    ).refs.length,
-    4,
+  const result = await run("studio", "draft", {
+    notes:
+      "Title: Orbit charger\nDescription: Compact 65 W adapter\nCategory: Power\nTags: USB-C",
+  });
+  assert.equal(result.refs.length, 4);
+  assert.match(
+    result.values.title,
+    /Orbit charger.*USB-C|USB-C.*Orbit charger/,
   );
+  assert.match(result.values.description, /65 W/);
+  assert.doesNotMatch(result.values.description, /warrant/i);
   for (const [question, want] of [
     ["45 W", "Compatible"],
     ["90 W", "Incompatible"],
@@ -40,5 +42,41 @@ for (let i = 0; i < Number(process.env.RUNS || 1); i++) {
     assert.equal(
       (await run("maya", "check", { id: 1, version: 1, question })).verdict,
       want,
+    );
+}
+
+for (const [specs, expected] of [
+  [{}, "Compatible"],
+  [{ watts: 30 }, "Unknown"],
+]) {
+  const listing = await run("studio", "save", {
+    fields: {
+      title: "Evidence fixture",
+      description: "Rated output: 65 W",
+      category: "Power",
+      tags: "",
+      specs,
+      kind: "fixed",
+      price: 10000,
+      stock: 1,
+      starts: new Date().toISOString(),
+      ends: new Date(Date.now() + 3600000).toISOString(),
+      floor: 10000,
+      step: 500,
+      reserve: 0,
+    },
+  });
+  const answer = await run("maya", "check", {
+    id: listing.id,
+    version: 1,
+    question: "45 W",
+  });
+  assert.equal(answer.verdict, expected);
+  if (expected === "Compatible")
+    assert.ok(
+      answer.evidence.some(
+        (detail) =>
+          detail.source === "Seller description" && detail.value === "65 W",
+      ),
     );
 }

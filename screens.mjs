@@ -46,7 +46,7 @@ try {
   await p.locator(".tools").scrollIntoViewIfNeeded();
   await p.screenshot({ path: out + "/catalogue.png" });
   async function login(name) {
-    await click("Sign in");
+    await click("Account");
     await p.locator("[name=email]").fill(name + "@demo.test");
     await p.locator("[name=password]").fill("counterpoint");
     await p.locator("form button").first().click();
@@ -57,7 +57,8 @@ try {
   await p.locator("input[type=number]").fill("100");
   await click("Place bid");
   await p.getByText("₹100 high bid").waitFor();
-  await p.getByPlaceholder("45 W or USB-C").fill("45 W");
+  await p.getByRole("button", { name: "Ask Relay", exact: true }).click();
+  await p.getByPlaceholder("Ask about this product").fill("45 W");
   await click("Check compatibility");
   await p.getByText("Compatible", { exact: true }).waitFor({ timeout: 48000 });
   await shoot("auction");

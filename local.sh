@@ -5,7 +5,7 @@ export NEXT_TELEMETRY_DISABLED=1
 mode=${1:-demo}
 case "$mode" in
 demo) db=market_demo; data="$PWD/.local/demo"; export DEMO=yes ;;
-test|ai|walk|mobile|shots|campaign) db=market_test; data=$(mktemp -d) ;;
+test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details) db=market_test; data=$(mktemp -d) ;;
 *) exit 2 ;;
 esac
 bin=node_modules/@embedded-postgres/linux-x64/native/bin
@@ -45,13 +45,22 @@ node worker.mjs &
 worker=$!
 node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
 web=$!
-sleep 2
-kill -0 "$web" "$worker"
-curl -fsS http://127.0.0.1:3000/ >/dev/null
+for attempt in {1..30}; do
+ kill -0 "$web" "$worker"
+ if curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1; then break; fi
+ if [[ "$attempt" == 30 ]]; then
+   printf '%s\n' 'Relay did not become ready on port 3000' >&2
+   exit 1
+ fi
+ sleep 1
+done
 case "$mode" in
  demo) wait "$web" ;;
  test) node test.mjs ;;
  mobile) node mobile.mjs ;;
+ storefront) node storefront-test.mjs ;;
+ ask-motion) node ask-motion-test.mjs ;;
+ retail-details) node retail-details-test.mjs ;;
  ai) node ai-test.mjs ;;
  campaign) node campaign-test.mjs ;;
  shots) node screens.mjs ;;

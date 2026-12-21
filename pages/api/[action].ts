@@ -1,3 +1,9 @@
+import variants from "../../lib/variants.json";
+import {
+  alternativeRequest,
+  alternatives,
+  listingFact,
+} from "../../lib/shop-evidence.mjs";
 import { save } from "../../lib/editor";
 import { evidence, check } from "../../lib/ai";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -120,7 +126,8 @@ export default async function handler(
       });
       res.setHeader(
         "Set-Cookie",
-        "session=" + raw + "; Path=/; HttpOnly; SameSite=Strict" + (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
+        "session=" + raw + "; Path=/; HttpOnly; SameSite=Strict" +
+          (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
       );
       return res.json(actor);
     }
@@ -172,13 +179,56 @@ export default async function handler(
     if (a === "check" && u.role === "buyer") {
       const question = z.string().trim().min(1).max(150).parse(b.question);
       const item = (
-        await pool.query("select id,specs,version from items where id=$1", [
-          integer.parse(b.id),
-        ])
+        await pool.query(
+          "select id,title,category,kind,stock,specs,description,version, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1",
+          [integer.parse(b.id)],
+        )
       ).rows[0];
       requireState(item && item.version === b.version, "Refresh listing");
       try {
-        const result = await check(question, item);
+        if (alternativeRequest(question)) {
+          const { rows } = await pool.query(
+            "select id,title,category,kind,price,stock,outcome,specs from items where category=$1 and kind='fixed' and stock>0 and outcome is null",
+            [item.category],
+          );
+          return res.json(alternatives(question, item, rows));
+        }
+        // Numeric watt requirements and explicit connector names remain compatibility checks.
+        const isRequirement =
+          /\d\s*w(?:atts?)?\b|\b(?:USB-C|USB-A|HDMI|3\.5 mm)\b/i.test(question);
+        const selected = variants[item.title as keyof typeof variants];
+        if (
+          item.kind === "fixed" &&
+          selected &&
+          selected.color === item.specs.color &&
+          /\b(?:colou?rs?|come in|available in)\b/i.test(question)
+        ) {
+          const family = Object.entries(variants).filter(
+            ([, value]) => value.family === selected.family,
+          );
+          const { rows } = await pool.query(
+            "select title,stock,outcome,specs from items where title=any($1::text[]) and category=$2 and kind='fixed'",
+            [family.map(([title]) => title), item.category],
+          );
+          item.variants = family.flatMap(([title, variant]) => {
+            const matches = rows.filter(
+              (row) => row.title === title && row.specs.color === variant.color,
+            );
+            return matches.length
+              ? [
+                  {
+                    color: variant.color,
+                    available: matches.some(
+                      (row) => row.stock > 0 && !row.outcome,
+                    ),
+                  },
+                ]
+              : [];
+          });
+        }
+        const result =
+          (!isRequirement && listingFact(question, item)) ||
+          (await check(question, item));
         if (
           !(
             await pool.query("select 1 from items where id=$1 and version=$2", [
@@ -187,7 +237,9 @@ export default async function handler(
             ])
           ).rowCount
         )
-          return res.json({ verdict: "Unknown", reason: "Listing changed" });
+          return res.json({
+            reason: "The listing changed. Ask again for current details.",
+          });
         return res.json(result);
       } catch {
         return res
@@ -197,18 +249,48 @@ export default async function handler(
     }
     if (u.role !== "buyer")
       return res.status(403).json({ error: "Buyer only" });
+    if (a === "my-bids") {
+      const { rows } = await pool.query(
+        `with mine as (
+          select auction_id, max(amount_minor) as latest, max(placed) as last_bid,
+                 jsonb_agg(jsonb_build_object('amount', amount_minor, 'placed', placed)
+                   order by placed desc, id desc) as history
+          from bids where buyer = $1 group by auction_id
+        )
+        select i.id, i.title, i.ends as deadline, mine.latest, mine.history, highest.amount_minor as high,
+          case
+            when i.outcome = 'sold' and mine.latest = highest.amount_minor then 'Won'
+            when i.outcome = 'no sale' then 'No sale'
+            when i.outcome is not null then 'Ended'
+            when i.ends <= statement_timestamp() then 'Awaiting settlement'
+            when mine.latest = highest.amount_minor then 'Leading'
+            else 'Outbid'
+          end as status
+        from mine join items i on i.id = mine.auction_id
+        cross join lateral (
+          select amount_minor from bids where auction_id = i.id
+          order by amount_minor desc limit 1
+        ) highest
+        order by mine.last_bid desc, i.id desc`,
+        [u.id],
+      );
+      return res.json(rows);
+    }
     if (a === "bid") {
       const { id, amount } = z
         .strictObject({ id: integer, amount: integer })
         .parse(b);
-      await tx((c: any) => bid(c, id, u.id, amount));
-      return res.json({ ok: true });
+      const key = z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,128}$/)
+        .parse(req.headers["idempotency-key"]);
+      return res.json(await tx((c: any) => bid(c, id, u.id, amount, key)));
     }
     if (a === "orders")
       return res.json(
         (
           await pool.query(
-            "select * from orders where buyer=$1 order by id desc",
+            "select o.*, coalesce(o.listing_category, case when i.title=o.title then i.category end) as category from orders o join items i on i.id=o.item where o.buyer=$1 order by o.id desc",
             [u.id],
           )
         ).rows,
@@ -224,7 +306,12 @@ export default async function handler(
     if (a === "checkout") {
       const cart = z
         .array(
-          z.strictObject({ id: integer, version: integer, price: integer }),
+          z.strictObject({
+            id: integer,
+            version: integer,
+            price: integer,
+            quantity: z.number().int().min(1).max(50).default(1),
+          }),
         )
         .min(1)
         .max(50)
@@ -233,7 +320,8 @@ export default async function handler(
         new Set(cart.map((x) => x.id)).size === cart.length,
         "Duplicate item",
       );
-      await tx(async (c: any) => {
+      const orderIds = await tx(async (c: any) => {
+        const ids: number[] = [];
         for (const line of cart.sort((x, y) => x.id - y.id)) {
           const { item, started, expired, high } = await lock(c, line.id);
           requireState(
@@ -241,13 +329,21 @@ export default async function handler(
               item.price === line.price &&
               item.owner !== u.id &&
               (item.kind === "fixed" ||
-                (item.kind === "hybrid" && started && !expired && !high)),
-            "Cart changed. Remove and re-add.",
+                (item.kind === "hybrid" &&
+                  line.quantity === 1 &&
+                  started &&
+                  !expired &&
+                  !high)) &&
+              item.stock >= line.quantity,
+            "Price or stock changed. Remove the item and add it again.",
           );
-          await claim(c, item, u.id, item.price, false);
+          ids.push(
+            ...(await claim(c, item, u.id, item.price, false, line.quantity)),
+          );
         }
+        return ids;
       });
-      return res.json({ ok: true });
+      return res.json({ ok: true, orderIds });
     }
     res.status(404).end();
   } catch (e: any) {
