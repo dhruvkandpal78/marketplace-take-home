@@ -1,5 +1,12 @@
 import categories from "./lib/categories.json";
 import { useState } from "react";
+
+type AppliedSuggestion = { suggestion: unknown; fields: string[] };
+type SuggestionUndo = {
+  previous: AppliedSuggestion | null;
+  values: Record<string, string>;
+};
+
 export default function Editor({
   initial,
   run,
@@ -30,7 +37,8 @@ export default function Editor({
   const [notes, write] = useState("");
   const [invalidSpecs, setInvalidSpecs] = useState(false);
   const [refs, show] = useState<any>(null);
-  const [used, setUsed] = useState<{ suggestion: unknown; fields: string[] } | null>(null);
+  const [used, setUsed] = useState<AppliedSuggestion | null>(null);
+  const [undo, setUndo] = useState<SuggestionUndo | null>(null);
   const [choices, setChoices] = useState<Record<string, { current: string; include: boolean }>>({});
   const [draftError, setDraftError] = useState<{ notes: string; message: string } | null>(null);
   const [approved, approve] = useState("");
@@ -45,7 +53,15 @@ export default function Editor({
     const choice = choices[key];
     return choice?.current === f[key] ? choice.include : !f[key];
   });
-  const change = (key, value) => set({ ...f, [key]: value });
+  const change = (key, value) => {
+    if (value === f[key]) return;
+    set((fields) => ({ ...fields, [key]: value }));
+    setUndo((last) => {
+      if (!last || !Object.hasOwn(last.values, key)) return last;
+      const { [key]: edited, ...values } = last.values;
+      return { ...last, values };
+    });
+  };
   return (
     <section aria-busy={pending}>
       <h2>{initial.id ? "Edit listing" : "New listing"}</h2>
@@ -131,6 +147,10 @@ export default function Editor({
               const selectedValues = Object.fromEntries(
                 selectedFields.map((key) => [key, refs.values[key]]),
               );
+              setUndo({
+                previous: used,
+                values: Object.fromEntries(selectedFields.map((key) => [key, f[key]])),
+              });
               set((fields) => ({ ...fields, ...selectedValues }));
               setUsed({ suggestion: refs, fields: selectedFields });
               setChoices({});
@@ -140,6 +160,23 @@ export default function Editor({
             Apply selected fields
           </button>
         </aside>
+      )}
+      {undo && used && Object.keys(undo.values).length > 0 && (
+        <button
+          disabled={pending}
+          onClick={() => {
+            const editedFields = used.fields.filter(
+              (key) => !Object.hasOwn(undo.values, key),
+            );
+            set((fields) => ({ ...fields, ...undo.values }));
+            setUsed(editedFields.length ? { ...used, fields: editedFields } : undo.previous);
+            setUndo(null);
+            setChoices({});
+            approve("");
+          }}
+        >
+          Undo last suggestion
+        </button>
       )}
       <div className="fields">
         {["title", "description", "tags"].map((k) => (
@@ -158,11 +195,9 @@ export default function Editor({
               value={f[k]}
               disabled={k === "kind" && isPublic}
               onChange={(e) =>
-                set({
-                  ...f,
-                  [k]: e.target.value,
-                  ...(k === "kind" ? { stock: 1, price: 30000 } : {}),
-                })
+                k === "category"
+                  ? change(k, e.target.value)
+                  : set({ ...f, kind: e.target.value, stock: 1, price: 30000 })
               }
             >
               {v.map((o) => (

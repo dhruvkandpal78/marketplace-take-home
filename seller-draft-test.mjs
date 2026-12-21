@@ -197,10 +197,31 @@ try {
   assert.equal(await page.getByLabel("tags", { exact: true }).inputValue(), "");
   assert.equal(await stock.inputValue(), "2");
   assert.equal(browserDraftRequests, beforeApply);
+  await button("Undo last suggestion").click();
+  assert.equal(await description.inputValue(), manualDescription);
+  assert.equal(await button("Undo last suggestion").count(), 0);
+  assert.equal(await button("Save private draft").isDisabled(), false);
+
+  // Reapply chosen fields and then edit an applied field before undoing.
+  await useTitle.check();
+  await useDescription.check();
+  await useTags.uncheck();
+  await apply.click();
+  assert.equal(await title.inputValue(), suggestion.values.title);
+  await title.fill("Edited fictional charger");
+  await title.fill(suggestion.values.title);
+  await stock.fill("3");
+  await button("Undo last suggestion").click();
+  assert.equal(await title.inputValue(), suggestion.values.title);
+  assert.equal(await description.inputValue(), manualDescription);
+  assert.equal(await stock.inputValue(), "3");
+  assert.equal(await category.inputValue(), "Home");
+  assert.equal(await button("Undo last suggestion").count(), 0);
+  assert.equal(browserDraftRequests, beforeApply);
   await title.fill("Edited fictional charger");
   assert.equal(await button("Save private draft").isDisabled(), true);
   assert.deepEqual(writes, []);
-  console.log("PASS actionable note validation, exact MiniLM evidence, and mobile keyboard field selection");
+  console.log("PASS mobile field selection and one-step undo preserving later manual edits");
 
   const session = (await page.context().cookies()).find(({ name }) => name === "session");
   const seller = "session=" + session.value;
@@ -239,7 +260,7 @@ try {
     assert.equal(await button("Apply selected fields").count(), 0);
     assert.equal(await editorNotes.inputValue(), notes);
     assert.equal(await title.inputValue(), "Edited fictional charger");
-    assert.equal(await description.inputValue(), suggestion.values.description);
+    assert.equal(await description.inputValue(), manualDescription);
     await title.fill("Manual fictional charger");
     await page.getByLabel("I reviewed the final fields and verified the product claims.").check();
     await button("Save private draft").click();

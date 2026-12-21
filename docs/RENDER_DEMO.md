@@ -45,3 +45,7 @@ The source coverage follow-up shows only the line numbers of omitted nonblank no
 Live smoke on release `5e43ab18401dabb30880cb327c99eeb6bc33c032` accepted equivalent 65 W and 0.065 kW outputs and a separately labeled input with exact MiniLM source quotes. A conflicting output returned HTTP 422. Neither request saved a listing.
 
 In the field selection follow-up, new values for blank fields are preselected. Replacing an existing field requires selecting that field explicitly. Applying selected fields changes the editor only, with no new inference request. Review and save remain separate actions.
+
+Live smoke on release `a60750ac9df84fedf138b346e2c1ac96f815b9a4` returned HTTP 422 for an invalid item name. A valid MiniLM draft reported omitted line 4 without returning its marketing text. The requests saved no listing.
+
+**Undo last suggestion** restores the values replaced by the most recent apply action in the current editor. Fields manually edited after applying keep their current values. Undo requires no inference request and does not save the listing.
