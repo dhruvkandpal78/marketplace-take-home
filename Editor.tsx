@@ -5,7 +5,6 @@ export default function Editor({
   run,
   done,
   pending = false,
-  sellerAiDisabled = false,
   published,
 }) {
   const [f, set] = useState<any>({
@@ -38,61 +37,59 @@ export default function Editor({
   return (
     <section aria-busy={pending}>
       <h2>{initial.id ? "Edit listing" : "New listing"}</h2>
-      {!sellerAiDisabled && (
-        <>
-          <label>
-            Draft from product notes · one fact per line
-            <textarea
-              rows={5}
-              value={notes}
-              placeholder={
-                "Compact desk charger\n65 W output\nUSB-C port\nMatte black finish"
-              }
-              onChange={(e) => {
-                write(e.target.value);
-                show(null);
-              }}
-            />
-          </label>
+      <label>
+        Draft from product notes · item name first, then one fact per line
+        <textarea
+          rows={5}
+          maxLength={1200}
+          value={notes}
+          placeholder={
+            "Compact desk charger\n65 W output\nUSB-C port\nMatte black finish"
+          }
+          onChange={(e) => {
+            write(e.target.value);
+            show(null);
+          }}
+        />
+      </label>
+      <button
+        disabled={pending || notes.trim().length < 4}
+        onClick={() => {
+          show(null);
+          run("draft", { notes, category: f.category }, (r) => {
+            show({ ...r, notes });
+          });
+        }}
+      >
+        Draft listing
+      </button>
+      {refs && refs.notes === notes && (
+        <aside>
+          {refs.model} · source notes
+          {refs.refs.map((x) => (
+            <div key={x.key + ":" + x.line}>
+              L{x.line} · {x.quote}
+              {used && f[x.key] !== refs.values[x.key]
+                ? " (edited, recheck manually)"
+                : ""}
+            </div>
+          ))}
+          <h3>Review the suggested listing</h3>
+          <p>{refs.values.title}</p>
+          <p>{refs.values.description}</p>
+          <p>
+            {refs.values.category} · {refs.values.tags}
+          </p>
           <button
-            disabled={pending || notes.trim().length < 4}
-            onClick={() =>
-              run("draft", { notes }, (r) => {
-                show({ ...r, notes });
-              })
-            }
+            onClick={() => {
+              set({ ...f, ...refs.values });
+              setUsed(true);
+              approve("");
+            }}
           >
-            Draft listing
+            Use editable suggestion
           </button>
-          {refs && refs.notes === notes && (
-            <aside>
-              {refs.model} · source notes
-              {refs.refs.map((x) => (
-                <div key={x.key + ":" + x.line}>
-                  L{x.line} · {x.quote}
-                  {used && f[x.key] !== refs.values[x.key]
-                    ? " (edited, recheck manually)"
-                    : ""}
-                </div>
-              ))}
-              <h3>Review the suggested listing</h3>
-              <p>{refs.values.title}</p>
-              <p>{refs.values.description}</p>
-              <p>
-                {refs.values.category} · {refs.values.tags}
-              </p>
-              <button
-                onClick={() => {
-                  set({ ...f, ...refs.values });
-                  setUsed(true);
-                  approve("");
-                }}
-              >
-                Use editable suggestion
-              </button>
-            </aside>
-          )}
-        </>
+        </aside>
       )}
       <div className="fields">
         {["title", "description", "tags"].map((k) => (

@@ -1050,7 +1050,6 @@ export default function Home() {
                 initial={edit}
                 run={run}
                 pending={pending}
-                sellerAiDisabled={user.sellerAiDisabled}
                 done={() => {
                   open({});
                   setSellerRevision((n) => n + 1);

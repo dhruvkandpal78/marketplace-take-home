@@ -1,3 +1,4 @@
+import categories from "../../lib/categories.json";
 import variants from "../../lib/variants.json";
 import {
   alternativeRequest,
@@ -184,10 +185,7 @@ export default async function handler(
           "; Path=/; HttpOnly; SameSite=Strict" +
           (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
       );
-      return res.json({
-        ...actor,
-        sellerAiDisabled: hosted,
-      });
+      return res.json(actor);
     }
     if (a === "logout") {
       await pool.query("delete from sessions where token=$1", [token]);
@@ -210,7 +208,7 @@ export default async function handler(
       )
     ).rows[0];
     if (a === "me")
-      return res.json(u ? { ...u, sellerAiDisabled: hosted } : {});
+      return res.json(u ?? {});
     if (!u) return res.status(401).json({ error: "Sign in first" });
     // Return only this seller's own inventory. Never enumerate other sellers' items here.
     if (a === "seller-inventory") {
@@ -253,21 +251,13 @@ export default async function handler(
           return res.status(404).json({ error: "Listing not found" });
         return res.json(rows[0]);
       }
-      if (hosted)
-        return res
-          .status(403)
-          .json({ error: "Enter your fictional listing details manually." });
       const notes = z.string().min(4).max(1200).parse(b.notes);
+      const category = z.enum(categories).default("Power").parse(b.category);
       try {
-        return res.json(await evidence(notes));
-      } catch (failure) {
-        if (process.env.RELAY_DEMO_DIAGNOSTICS === "yes")
-          console.info(
-            "DIAGNOSTIC_SELLER_REJECTION",
-            failure instanceof Error ? failure.message : "unknown",
-          );
+        return res.json(await evidence(notes, category));
+      } catch {
         return res.status(503).json({
-          error: "Model unavailable or unsupported evidence. Edit manually.",
+          error: "Draft suggestion unavailable. You can fill in the listing manually.",
         });
       }
     }
