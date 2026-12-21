@@ -1,11 +1,174 @@
-# Catalogue & Bidding Marketplace
+# Relay · Gear exchange
 
-**Architecture planning deliverable.** This repository documents the proposed solution. A runnable app, automated test results, and a demo recording are not included at this stage.
+A local Next.js and PostgreSQL marketplace with live auctions, fixed listings, Buy Now, mock payments and two optional local inference tools. AI-assisted implementation for Dhruv Kandpal’s assessment. The candidate should review and be ready to explain the decisions below. No external payments, shipping, email, hosting or reviewer access.
 
-- [Architecture and design decisions](docs/ARCHITECTURE.md)
-- [Acceptance and test plan](docs/ACCEPTANCE.md)
-- [Timed demo recording plan](docs/DEMO_PLAN.md)
+## Start here
 
-The planned stack is Next.js, TypeScript and PostgreSQL, packaged with Docker Compose. Ollama hosts the local model for seller listing drafts and grounded buyer compatibility answers. PostgreSQL, not AI, decides bidding, settlement and stock. No external payment or production deployment is in scope.
+From a clean clone on **non-root Linux x64 with Node 24, npm, Bash and curl**, use the rehearsed production path. Keep ports 3000 and 5668 free.
 
-For the **final take-home**, the remaining deliverables are the runnable application with commit history and setup instructions, database migrations and seed script, automated tests, and a real 5–8 minute recording. The optional bonuses are not claimed here.
+```sh
+npm ci && npm run demo
+```
+
+Open [Relay](http://127.0.0.1:3000). This uses the optional Linux PostgreSQL 17.5 binary package to run a real persistent cluster in .local/demo. Stop with Ctrl+C. Run one local mode at a time. Only use this on a trusted development machine. The loopback database uses trust authentication. Do not expose it or use real data.
+
+**Compose alternative** for Docker Compose v2 (configuration supplied, Docker unavailable on the test machine).
+
+```sh
+docker compose up --build
+```
+
+This builds the app, waits for PostgreSQL, seeds once, then starts web and worker. Only the web port is published to loopback. The database trusts the private Compose network. Use docker compose down to stop while keeping the data volume.
+
+### Try it
+
+The three synthetic accounts share the public demo password `counterpoint`. Use separate browser profiles.
+
+| Account | Role | Exercise |
+| --- | --- | --- |
+| maya@demo.test | Buyer | Search for Arc charger Air, bid ₹100 |
+| leo@demo.test | Buyer | Watch the live bid, try ₹104 and then ₹105 in the last two minutes |
+| studio@demo.test | Admin | Sell or open an untouched listing to edit. Dates are UTC, prices entered in rupees |
+
+Sort by Ending soon. The first three lots close 3, 6 and 9 minutes after the seed transaction starts. The first has a ₹105 reserve. A qualifying late bid adds two minutes. When Sold appears, open My wins and mock Pay Now. Try Arc charger Go and Field camera Air for a mixed cart before anyone bids on the camera. Signup creates only buyers.
+
+**Fresh deadlines without erasing data.** While the demo is running, use one of the following commands from another terminal. Each adds 32 new items with new IDs and prints the first three IDs and deadlines. Find the batch under Newest. Names repeat. Existing users, orders, carts in open tabs, bids and deadlines are untouched. Normal startup skips seeding if users exist. The append path requires a confirmation flag, DEMO=yes and database market_demo.
+
+```sh
+# Linux runner
+DEMO=yes DATABASE_URL=postgres://market@127.0.0.1:5668/market_demo npm run demo:refresh -- --confirm-new-batch
+# Compose
+docker compose exec web npm run demo:refresh -- --confirm-new-batch
+```
+
+## Verification
+
+After npm ci, stop the demo and run **npm run verify**. This builds production Next, starts a fresh private PostgreSQL cluster named market_test plus worker, checks the home route and runs test.mjs against the HTTP server. The temporary test cluster is removed on exit. Never aim tests at a persistent database. No model required.
+
+- Two authenticated requests queue behind a third connection. The test observes database lock waiters, releases the lock, requires 200 and 409, counts stored rows and probes the unique constraint. A separate request waits past expiry.
+- Tests cover the floor, leader, increment, extension, winning and failed reserve, repeat and unauthorized payment, mixed-cart rollback, last stock, hybrid races, 12 SSE subscribers, masked history, seller ownership rules and signup. Settlement fixtures advance selected test deadlines in SQL. The recorded walkthrough uses real time.
+- With a local Chromium executable, run `CHROME=/path/to/chromium bash local.sh mobile` after the build. This tests 375 px layout, a clock a day ahead and an unreachable model followed by a successful bid.
+- With the model running, `CHROME=/path/to/chromium bash local.sh walk` captures two simultaneous browser views with a seller interlude in .local/frames. It takes about 5:40 and uses a new test database. Do not use a personal browser profile. The private video is kept outside Git. Run `CHROME=/path/to/chromium bash local.sh shots` with Ollama running for the desktop and mobile captures. The hero is AI-generated and brand-free.
+
+## Local inference
+
+For native use, install Ollama, start `ollama serve` if needed and prefetch `ollama pull qwen2.5:1.5b`. The Node server defaults to http://127.0.0.1:11434. For Compose, start `docker compose --profile ai up -d ollama`, then `docker compose exec ollama ollama pull qwen2.5:1.5b`. The optional model volume persists. Configure MODEL, MODEL_URL and PROVIDER through the shell or Compose environment. See .env.example. Do not input personal data.
+
+After the production build, with the native app stopped and Ollama running, exercise both protocols against the same local model.
+
+```sh
+RUNS=2 bash local.sh ai
+PROVIDER=openai bash local.sh ai
+```
+
+The second adapter targets a local OpenAI-compatible /v1/chat/completions endpoint with structured outputs. No key is needed. The default adapter uses /api/generate. Both require Zod-validated JSON. Failures or a 45 s deadline show a manual fallback. No canned replies.
+
+**Seller Listing Evidence Check** asks the model to extract editable fields. Try these notes in Sell.
+
+```text
+Title: Orbit charger
+Description: Compact 65 W adapter
+Category: Power
+Tags: USB-C
+```
+
+The server matches each complete value to a source line, checks labels and allowed categories, blocks warranty language and returns line references. Short separate facts work best. The seller approves the result and enters structured specs separately, for example `{"connector":"USB-C","watts":65}`.
+
+**Buyer Compatibility Check** sends only the current listing’s specs and the requirement. Qwen selects a field. Code independently checks the requested unit, field, listing version and exact value. Try 45 W, 90 W and Bluetooth on Arc charger Air. The explanation is built from verified values. The supported grammar covers minimum watts and selected connector names. Ambiguous requests and missing evidence return Unknown. No embeddings are needed for a tiny single-product dictionary. The small local model trades language flexibility for low resource use.
+
+## How to review the code
+
+1. Read schema.sql and lib/db.mjs. All writers lock the same item via SELECT FOR UPDATE at READ COMMITTED. A separate clock_timestamp() call after locking avoids a stale transaction timestamp. The decision instant must satisfy starts ≤ time < ends. The first bid must reach floor, later bids must reach high + step. Owner, admin and leader cannot bid. An accepted bid with ≤120 seconds remaining adds 120 seconds to the prior deadline. The database also enforces UNIQUE (auction_id, amount_minor).
+2. worker.mjs scans every 500 ms and rechecks under lock. It skips extensions and finalized rows. Without a qualifying high bid the item closes with no sale. Otherwise claim decrements the single unit and creates a pending win atomically. Pay Now changes only that buyer’s order. The worker can catch up after restart. The API still rejects late bids if the worker is down.
+3. pages/api/[action].ts validates sessions and roles. Checkout sorts IDs before locking, checks price, version and inventory, and commits every line or none. A hybrid is eligible only while live with no accepted bid. A successful claim increments the version, so replaying the old cart conflicts. Each cart line creates a paid order. The client holds one unit per selected listing until navigation away from the app or logout.
+4. A single 650 ms timer per active Node process reads one public catalogue plus database time, then broadcasts one SSE frame to all viewers. A cached snapshot handles startup and stale streams. Browser countdowns advance with performance.now(). A stalled feed disables bidding. History refreshes on detail open or version change. This small-catalogue choice bounds recurring SQL independently of viewer count but sends full snapshots. Production should send per-item deltas and use shared invalidation across replicas.
+
+### Implemented schema
+
+The earlier [architecture](docs/ARCHITECTURE.md), [acceptance matrix](docs/ACCEPTANCE.md) and [recording outline](docs/DEMO_PLAN.md) are preserved proposals. This README and schema.sql describe the build. Auction terms live on items, each paid line is an order, and cart state is client-side.
+
+```mermaid
+erDiagram
+  users ||--o{ sessions : authenticates
+  users ||--o{ items : owns
+  users ||--o{ bids : places
+  items ||--o{ bids : receives
+  users ||--o{ orders : purchases
+  items ||--o{ orders : supplies
+  users {
+    serial id PK
+    text email UK
+    text password
+    text role
+  }
+  sessions {
+    text token PK
+    int uid FK
+    timestamptz expires
+  }
+  items {
+    serial id PK
+    int owner FK
+    text title
+    text description
+    text category
+    text tags
+    jsonb specs
+    text kind
+    int price "nullable only for pure auction"
+    int stock "nonnegative"
+    timestamptz starts
+    timestamptz ends "after starts"
+    int floor
+    int step
+    int reserve
+    text outcome "nullable"
+    int version
+  }
+  bids {
+    serial id PK
+    int auction_id FK
+    int buyer FK
+    int amount_minor "unique within auction"
+    timestamptz placed
+  }
+  orders {
+    serial id PK
+    int buyer FK
+    int item FK "unique where won"
+    text title
+    int amount
+    boolean won
+    boolean paid
+    timestamptz created
+  }
+```
+
+All money is integer paise. Positive floor and step, zero reserve means none. Sessions store SHA-256 digests of random tokens. Passwords use salted scrypt. Session cookies are HttpOnly and SameSite Strict, with seven-day server expiry.
+
+### API
+
+Prefix /api. POST requests require application/json and same host for browser origins. Read-only POST actions simplify the small JSON client. Conflicts return 409, invalid payloads 422, missing session 401, forbidden roles 403 and unavailable inference 503.
+
+| Method and action | Scope | Request or response |
+| --- | --- | --- |
+| GET events, snapshot | Public | SSE or JSON with rows and database time |
+| POST history | Public | id → last 30 masked bids |
+| POST signup, login | Public | email, password → session |
+| POST me, logout | Current session | identity or revoke |
+| POST save, edit | Admin owner | fields with optional id and version, or id to read private terms |
+| POST bid | Buyer | id, amount in paise |
+| POST checkout | Buyer | cart array of id, price, version |
+| POST orders, pay | Buyer | own orders including wins, or winning order id |
+| POST draft | Admin | notes → editable values and quotes |
+| POST check | Buyer | id, version, question → verdict and cited reason |
+
+## Limits and next week
+
+Original Blender category renders are shared across variants. No image uploads, proxy bids, external deployment or real fulfillment. The demo has no login throttling, password recovery, persistent carts, grouped receipts or pagination. Next steps are production authentication hardening, transactional migrations, a persistent cart with retry keys, inventory audit logs, per-item streaming and a larger adversarial evidence suite. Test the Compose path on Docker before sharing it as verified.
+
+## Shoppable campaign
+
+Campaign.tsx keeps the artwork metadata and four normalized target centers separate from live product data. Each listingId references the first seed’s stable item ID. To feature another keyboard, change only the Computing slot’s listingId to an available keyboard in this database. Names and availability come from the live catalogue. A missing item, category mismatch, offline feed, sold item or inactive auction removes that link and its marker. Replacing a pictured category requires a matching new image, intrinsic size, alt text, category and measured percentage centers. Never crop the artwork independently of its hit areas.
+
+The photo and text links enter the existing listing view. Reduced motion skips the 195 ms zoom. Run `CHROME=/path/to/chromium bash local.sh campaign` after building for desktop, mobile, keyboard and hash-link checks.

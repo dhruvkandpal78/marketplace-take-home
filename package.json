@@ -1,0 +1,38 @@
+{
+  "name": "market",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "node test.mjs",
+    "build": "next build --webpack",
+    "start": "next start",
+    "dev": "next dev --webpack",
+    "seed": "node seed.mjs",
+    "worker": "node worker.mjs",
+    "demo:refresh": "node seed.mjs",
+    "verify": "npm run build && bash local.sh test",
+    "demo": "npm run build && bash local.sh demo"
+  },
+  "keywords": [],
+  "author": "",
+  "dependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/linux-x64": "^17.5.0-beta.15"
+  },
+  "private": true
+}

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Non-root Linux x64 runner. A test run always owns a private temporary cluster.
+set -euo pipefail
+export NEXT_TELEMETRY_DISABLED=1
+mode=${1:-demo}
+case "$mode" in
+demo) db=market_demo; data="$PWD/.local/demo"; export DEMO=yes ;;
+test|ai|walk|mobile|shots|campaign) db=market_test; data=$(mktemp -d) ;;
+*) exit 2 ;;
+esac
+bin=node_modules/@embedded-postgres/linux-x64/native/bin
+if [[ ! -x "$bin/postgres" ]]; then echo 'Install optional dependencies with npm ci on Linux x64'; exit 1; fi
+mkdir -p .local
+if [[ "$mode" == mobile ]]; then export MODEL_URL=http://127.0.0.1:1; fi
+export DATABASE_URL="postgres://market@127.0.0.1:5668/$db"
+if [[ ! -f "$data/PG_VERSION" ]]; then
+ "$bin/initdb" -D "$data" -U market -A trust -E UTF8 --locale=C >/dev/null
+fi
+"$bin/postgres" -D "$data" -h 127.0.0.1 -p 5668 -k '' >.local/postgres.log 2>&1 &
+pg=$!
+cleanup(){
+ kill ${web:-} ${worker:-} 2>/dev/null || true
+ if [[ -n "${web:-}" ]]; then wait "$web" || true; fi
+ if [[ -n "${worker:-}" ]]; then wait "$worker" || true; fi
+ kill -INT "$pg" 2>/dev/null || true
+ wait "$pg" || true
+ if [[ "$mode" != demo ]]; then
+   node -e 'require("fs").rmSync(process.argv[1],{recursive:true,force:true})' "$data"
+ fi
+}
+trap cleanup EXIT
+sleep 1
+kill -0 "$pg" || { cat .local/postgres.log; exit 1; }
+node --input-type=module - "$db" <<'JS'
+import pg from 'pg'
+const db=process.argv[2]
+const c=new pg.Client({connectionString:process.env.DATABASE_URL.replace(db,'postgres')})
+await c.connect()
+if(!(await c.query('select 1 from pg_database where datname=$1',[db])).rowCount)
+ await c.query('create database '+db)
+await c.end()
+JS
+node seed.mjs
+node worker.mjs &
+worker=$!
+node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+web=$!
+sleep 2
+kill -0 "$web" "$worker"
+curl -fsS http://127.0.0.1:3000/ >/dev/null
+case "$mode" in
+ demo) wait "$web" ;;
+ test) node test.mjs ;;
+ mobile) node mobile.mjs ;;
+ ai) node ai-test.mjs ;;
+ campaign) node campaign-test.mjs ;;
+ shots) node screens.mjs ;;
+ walk) node walk.mjs --record ;;
+esac

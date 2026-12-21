@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+});
+try {
+  const p = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await p.addInitScript(() => {
+    const original = Date.now.bind(Date);
+    Date.now = () => original() + 86400000;
+  });
+  await p.goto("http://127.0.0.1:3000");
+  await p.locator(".card").first().waitFor();
+  const fits = async () =>
+    assert.ok(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  await fits();
+  await p.screenshot({ path: ".local/mobile.png" });
+  await p.getByLabel("Category").selectOption("Power");
+  await p.getByLabel("Search").fill("charger");
+  await p.getByLabel("Sort").selectOption("Ending soon");
+  assert.equal(await p.locator(".card").count(), 8);
+  const first = p.locator(".card").first();
+  assert.match(await first.innerText(), /Arc charger Air/);
+  assert.match(await first.locator("time").innerText(), /^00:0[12]:/);
+  await first.click();
+  await fits();
+  await p.getByText("Sign in to participate").click();
+  await p.locator("input[type=email]").fill("maya@demo.test");
+  await p.locator("input[type=password]").fill("counterpoint");
+  await p.locator("form button").first().click();
+  await p.getByText("maya · Sign out").waitFor();
+  await first.click();
+  await p.getByPlaceholder("45 W or USB-C").fill("45 W");
+  await p.getByText("Check compatibility").click();
+  await p.getByText("Local model unavailable. Check specs manually.").waitFor();
+  await p.locator("input[type=number]").fill("100");
+  await p.getByText("Place bid").click();
+  await p.getByText("Bid accepted").waitFor();
+  await fits();
+  console.log(
+    "PASS 375px grid + detail, skewed clock, model outage and live bid",
+  );
+} finally {
+  await browser.close();
+}

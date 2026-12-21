@@ -1,0 +1,46 @@
+x-common: &common
+  build: .
+  environment: &vars
+    DATABASE_URL: postgres://market@db/market_demo
+    DEMO: "yes"
+    MODEL_URL: ${MODEL_URL:-http://ollama:11434}
+    PROVIDER: ${PROVIDER:-ollama}
+    MODEL: ${MODEL:-qwen2.5:1.5b}
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: market
+      POSTGRES_DB: market_demo
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U market -d market_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+  seed:
+    <<: *common
+    depends_on:
+      db: { condition: service_healthy }
+    command: ["node", "seed.mjs"]
+  web:
+    <<: *common
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      seed: { condition: service_completed_successfully }
+  worker:
+    <<: *common
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    command: ["node", "worker.mjs"]
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama
+    profiles: [ai]
+    volumes: [models:/root/.ollama]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+volumes:
+  data:
+  models:
