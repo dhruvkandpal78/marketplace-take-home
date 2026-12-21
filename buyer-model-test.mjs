@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import {
+  buyerSources,
+  descriptionEvidence,
+  modelDescriptionEvidence,
+} from "./lib/buyer-grounding.mjs";
+import { rankBuyerSources } from "./lib/buyer-model.mjs";
 
 const base = "http://127.0.0.1:3000";
 const offline = process.env.RELAY_TEST_MODEL_OFFLINE === "yes";
@@ -94,6 +100,61 @@ console.log("Ask Relay 12 concurrent checks", {
   model: burst.filter(({ data }) => data.model).length,
   maxMs: Math.max(...burst.map(({ ms }) => ms)),
 });
+
+// Replay the exact persisted public fixture without writing to any database.
+const wiredQuote = "Padded wired over-ear set · Edition 7";
+const publicHeadset = {
+  description: wiredQuote,
+  specs: { connector: "3.5 mm" },
+};
+const publicSources = buyerSources(publicHeadset);
+const wiredQuestions = [
+  "Is this a wired headset?",
+  "Is it a wired headset?",
+  "Are these wired headphones?",
+  "Are these headphones wired?",
+  "Is this a wired over-ear headset?",
+];
+for (const question of wiredQuestions) {
+  const result = await modelDescriptionEvidence(
+    question,
+    publicSources,
+    rankBuyerSources,
+  );
+  assert.equal(result?.verdict, offline ? undefined : "Yes", question);
+  if (!offline) assert.equal(result.evidence[0].quote, wiredQuote);
+  assert.equal(
+    descriptionEvidence(question, publicSources).evidence[0].quote,
+    wiredQuote,
+  );
+}
+for (const question of [
+  "Can I remove the cord?",
+  "Does it support Bluetooth?",
+  "Is this a wired headset and can I remove the cord?",
+]) {
+  assert.equal(descriptionEvidence(question, publicSources), null);
+  assert.equal(
+    await modelDescriptionEvidence(question, publicSources, rankBuyerSources),
+    null,
+  );
+}
+const contradictorySources = buyerSources({
+  ...publicHeadset,
+  description: wiredQuote + "\nThe headset is not wired.",
+});
+const conflicting = await modelDescriptionEvidence(
+  wiredQuestions[0],
+  contradictorySources,
+  () => {
+    assert.fail("Conflicting evidence must bypass model ranking");
+  },
+);
+assert.equal(conflicting.verdict, "Unknown");
+assert.equal(conflicting.evidence.length, 2);
+console.log(
+  "PASS exact public headset evidence, wired paraphrases, unsupported and contradictory claims",
+);
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",

@@ -7,7 +7,9 @@ The 23 MB quantized model is loaded on demand, with one request allowed at a tim
 
 ## Verify a release
 
-Deploy the exact approved candidate commit with automatic deploys off. Keep the existing synthetic database and fictional accounts. Use the blueprint’s build and start commands and confirm that build logs report prepared model assets. After `/healthz` returns success, sign in as a fictional buyer and open **Loop headphones Max**. Ask **Does the cord come off?** and expect the exact seller quote and the `all-MiniLM-L6-v2` label. Ask about underwater use and expect **Unknown**. On **Arc charger Air**, check 45 W and 90 W. Record the deployed commit, a cold and warm result, and instance memory during the smoke test. This smoke test is pending until a candidate is deployed.
+Release `059f9f951178fa5648c011e10c3229e8441911f0` was deployed and Render prepared the pinned model assets. A public buyer check on **Arc charger Air** confirmed that 65 W meets 45 W and falls short of 90 W. Unsupported Bluetooth returned **Unknown**. The persistent public **Loop headphones Max** listing describes a wired headset, with no detachable-cord statement. “Does the cord come off?” therefore returns **Unknown**. The fresh local seed has a separate detachable-cable statement used by the local model test.
+
+For the wired-evidence follow-up, deploy the exact approved commit with automatic deploys off and keep the existing database. Confirm asset preparation and `/healthz`. As a fictional buyer, open **Loop headphones Max** and ask **Is this a wired headset?**. Check for **Yes**, the exact seller quote “Padded wired over-ear set · Edition 7”, and the `all-MiniLM-L6-v2` label. A quote without the model label verifies fallback only. Confirm that questions about Bluetooth and cord detachability still return **Unknown**. Repeat the 45 W and 90 W comparisons on **Arc charger Air**. Record the deployed commit, response times and instance memory separately from the local measurements. Live inference for the wired follow-up is pending.
 
 To reproduce the hosted-mode checks on a disposable local database:
 

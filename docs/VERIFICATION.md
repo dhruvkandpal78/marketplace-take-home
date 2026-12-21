@@ -42,3 +42,10 @@ The production build prepared the pinned assets with `RELAY_HOSTED_DEMO=yes npm 
 The throttle suspended and resumed the Next.js server and inference subprocess on a 10 ms running and 90 ms stopped cycle. The same 1440 and 375 px flows passed under throttling. Peak sampled combined web and inference RSS was 244,636 KiB. The separate settlement worker used 35,236 KiB, for about 273 MiB total excluding the disposable database and Chromium. Twelve concurrent evidence queries all returned successful grounded results, including two model selections, within 535 ms under the throttle. These local measurements do not include Render spin-up or establish live performance. The deployed candidate SHA, provider logs and live resource use still need verification.
 
 A clean `npm ci` with `ONNXRUNTIME_NODE_INSTALL=skip` imported the bundled ONNX CPU binding. The actual `render-start.mjs` entrypoint also passed on a fresh disposable PostgreSQL cluster. The smoke check hit `/healthz`, signed up a fictional buyer, found the current product version through the catalogue and received the MiniLM-selected seller quote.
+
+
+### Public listing evidence follow-up
+
+Render deployed `059f9f951178fa5648c011e10c3229e8441911f0` and prepared the model assets. The public compatibility check confirmed the 65 W rating against 45 W and 90 W requirements, and returned Unknown for unsupported Bluetooth. The public catalogue had 46 listings when inspected. None contained an eligible seller claim for the deployed cord or Bluetooth model rules. The live Loop headphones Max row has no detachable-cord evidence. Its fresh local seed counterpart does.
+
+The follow-up replays the exact public description and connector against the pinned MiniLM assets in the local hosted-mode test. It checks five wired paraphrases, the deterministic fallback, and Unknown or no supported claim for missing detachability, unsupported Bluetooth, compound questions and contradictory wired statements. The follow-up still needs its public smoke test.
