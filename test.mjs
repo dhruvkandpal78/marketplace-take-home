@@ -206,6 +206,44 @@ const fields = {
 assert.equal((await post(a, "save", { fields })).status, 403);
 const created = await post(s, "save", { fields });
 assert.equal(created.status, 200);
+assert.equal((await post("", "seller-inventory")).status, 401);
+assert.equal((await post(a, "seller-inventory")).status, 403);
+const inventory = await post(s, "seller-inventory");
+assert.equal(inventory.status, 200);
+assert.ok(
+  inventory.data.listings.some(
+    (row) =>
+      row.id === created.data.id &&
+      row.status === "Live" &&
+      !Object.hasOwn(row, "reserve"),
+  ),
+);
+const shadowEmail = "other-studio@demo.test";
+const shadow = await pool.query(
+  "insert into users(email,password,role) select $1,password,'admin' from users where email='studio@demo.test' returning id",
+  [shadowEmail],
+);
+const shadowAuth = await post("", "login", {
+  email: shadowEmail,
+  password: "counterpoint",
+});
+assert.equal(shadowAuth.status, 200);
+assert.deepEqual(
+  (await post(shadowAuth.cookie, "seller-inventory")).data.listings,
+  [],
+);
+assert.equal(
+  (await post(shadowAuth.cookie, "edit", { id: created.data.id })).status,
+  404,
+);
+assert.equal(
+  (await post(s, "edit", { id: created.data.id })).data.owner !==
+    shadow.rows[0].id,
+  true,
+);
+console.log(
+  "PASS seller inventory isolates owners; buyer and guest are denied",
+);
 const edit = {
   id: created.data.id,
   version: 1,
@@ -311,7 +349,9 @@ assert.equal(knownColor.data.verdict, undefined);
 assert.equal(knownColor.data.evidence[0].label, "Listed color");
 const legacyColor = await item(1);
 const unknownColor = await ask(legacyColor, "Does it come in blue?");
-assert.equal(unknownColor.data.reason, "This listing doesn’t say.");
+assert.equal(unknownColor.status, 200);
+assert.ok(!unknownColor.data.evidence?.length);
+assert.match(unknownColor.data.reason, /doesn’t (?:say|confirm)/i);
 const fits = await ask(phone, "Recommend alternatives under ₹20000 with USB-C");
 assert.equal(fits.data.recommendations.length, 2);
 assert.match(fits.data.recommendations[0].title, /Midnight dual-camera/);
@@ -357,7 +397,7 @@ assert.match(
 );
 assert.match(
   (await ask(tote, "Will my laptop fit?")).data.reason,
-  /doesn’t say/,
+  /doesn’t (?:say|confirm)/,
 );
 assert.match((await ask(tote, "What is its capacity?")).data.reason, /14 L/);
 const sand = retailRows.find(

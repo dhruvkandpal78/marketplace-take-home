@@ -12,6 +12,7 @@ import { useState, useEffect, useRef } from "react";
 import Head from "next/head";
 import Art from "../Art";
 import Editor from "../Editor";
+import SellerInventory from "../SellerInventory";
 type Listing = {
   id: number;
   title: string;
@@ -44,6 +45,7 @@ const money = (n) =>
   "₹" + (n / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const price = (r) => (r.kind === "fixed" ? r.price : (r.high ?? r.floor));
 const end = (r) => Date.parse(r.ends);
+const loadSellerInventory = () => api("seller-inventory");
 function timing(r, now) {
   if (r.outcome) return r.outcome;
   if (r.kind === "fixed") return r.stock ? r.stock + " left" : "Sold out";
@@ -86,6 +88,7 @@ export default function Home() {
   const [rows, list] = useState<Listing[]>([]),
     [now, tick] = useState(0),
     [online, live] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
   const [user, login] = useState<any>({}),
     [tab, page] = useState("Market"),
     [id, select] = useState(0);
@@ -103,7 +106,8 @@ export default function Home() {
   useEffect(() => {
     api("me")
       .then(login)
-      .catch(() => say("Reconnect to sign in"));
+      .catch(() => say("Reconnect to sign in"))
+      .finally(() => setSessionReady(true));
     const feed = new EventSource("/api/events");
     const update = (d) => {
       if (!d || Date.parse(d.now) <= clock.current.base) return;
@@ -151,9 +155,26 @@ export default function Home() {
     window.addEventListener("hashchange", deepLink);
     return () => window.removeEventListener("hashchange", deepLink);
   }, [rows]);
+  useEffect(() => {
+    if (!sessionReady) return;
+    function enterSeller() {
+      if (location.hash !== "#seller") return;
+      open({});
+      go(user.role === "admin" ? "Sell" : "Seller sign-in");
+      window.history.replaceState(
+        null,
+        "",
+        location.pathname + location.search,
+      );
+    }
+    enterSeller();
+    window.addEventListener("hashchange", enterSeller);
+    return () => window.removeEventListener("hashchange", enterSeller);
+  }, [sessionReady, user.role]);
   const r = rows.find((x) => x.id === id);
   const buyer = user.role === "buyer",
     admin = user.role === "admin";
+  const [sellerRevision, setSellerRevision] = useState(0);
   const [myBids, setMyBids] = useState<BidSummary[]>([]);
   const [bidsLoading, setBidsLoading] = useState(true);
   const [bidsError, setBidsError] = useState("");
@@ -532,6 +553,11 @@ export default function Home() {
           )}
         </div>
         <nav>
+          {!admin && (
+            <a className="market-seller-link" href="/sell">
+              Sell on Relay
+            </a>
+          )}
           {[
             "Market",
             ...(buyer ? ["My Bids", "Orders"] : admin ? ["Sell"] : []),
@@ -884,7 +910,29 @@ export default function Home() {
           </section>
         )}
         {tab === "Sell" && admin && (
-          <Editor initial={edit} run={run} done={() => go()} />
+          <div className="seller-studio">
+            <Editor
+              key={edit.id ?? "new"}
+              initial={edit}
+              run={run}
+              pending={pending}
+              done={() => {
+                setSellerRevision((n) => n + 1);
+                go();
+                say("Listing saved");
+              }}
+            />
+            <SellerInventory
+              load={loadSellerInventory}
+              revision={sellerRevision}
+              edit={(id) =>
+                run("edit", { id }, (data) => {
+                  open(data);
+                  window.scrollTo(0, 0);
+                })
+              }
+            />
+          </div>
         )}
         {tab === "Listing" && r && (
           <div className="detail">

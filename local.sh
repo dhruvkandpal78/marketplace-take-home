@@ -60,7 +60,7 @@ case "$mode" in
  mobile) node mobile.mjs ;;
  storefront) node storefront-test.mjs ;;
  ask-motion) node ask-motion-test.mjs ;;
- retail-details) node retail-details-test.mjs ;;
+ retail-details) node seller-navigation-test.mjs && node retail-details-test.mjs ;;
  ai) node ai-test.mjs ;;
  campaign) node campaign-test.mjs ;;
  shots) node screens.mjs ;;

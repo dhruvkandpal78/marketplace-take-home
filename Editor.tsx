@@ -1,6 +1,6 @@
 import categories from "./lib/categories.json";
 import { useState } from "react";
-export default function Editor({ initial, run, done }) {
+export default function Editor({ initial, run, done, pending = false }) {
   const [f, set] = useState<any>({
     title: "",
     description: "",
@@ -19,21 +19,22 @@ export default function Editor({ initial, run, done }) {
   });
   const [specs, edit] = useState(JSON.stringify(initial.specs || {}));
   const [notes, write] = useState("");
+  const [invalidSpecs, setInvalidSpecs] = useState(false);
   const [refs, show] = useState<any>(null);
   const [used, setUsed] = useState(false);
   const [approved, approve] = useState("");
   const current = JSON.stringify([notes, f, specs]);
   const change = (key, value) => set({ ...f, [key]: value });
   return (
-    <section>
+    <section aria-busy={pending}>
       <h2>{initial.id ? "Edit listing" : "New listing"}</h2>
       <label>
-        Seller Listing Evidence Check · one fact per line
+        Draft from product notes · one fact per line
         <textarea
           rows={5}
           value={notes}
           placeholder={
-            "Title: Orbit charger\nDescription: Compact 65 W adapter\nCategory: Power\nTags: USB-C"
+            "Compact desk charger\n65 W output\nUSB-C port\nMatte black finish"
           }
           onChange={(e) => {
             write(e.target.value);
@@ -42,28 +43,32 @@ export default function Editor({ initial, run, done }) {
         />
       </label>
       <button
+        disabled={pending || notes.trim().length < 4}
         onClick={() =>
           run("draft", { notes }, (r) => {
             show({ ...r, notes });
           })
         }
       >
-        Check evidence
+        Draft listing
       </button>
       {refs && refs.notes === notes && (
         <aside>
           {refs.model} · source notes
           {refs.refs.map((x) => (
-            <div key={x.key}>
+            <div key={x.key + ":" + x.line}>
               L{x.line} · {x.quote}
-              {f[x.key] !== refs.values[x.key]
+              {used && f[x.key] !== refs.values[x.key]
                 ? " (edited, recheck manually)"
                 : ""}
             </div>
           ))}
-          <h3>Editable suggestion</h3>
+          <h3>Review the suggested listing</h3>
           <p>{refs.values.title}</p>
           <p>{refs.values.description}</p>
+          <p>
+            {refs.values.category} · {refs.values.tags}
+          </p>
           <button
             onClick={() => {
               set({ ...f, ...refs.values });
@@ -106,7 +111,20 @@ export default function Editor({ initial, run, done }) {
         ))}
         <label>
           Specs (JSON)
-          <input value={specs} onChange={(e) => edit(e.target.value)} />
+          <input
+            value={specs}
+            aria-invalid={invalidSpecs}
+            aria-describedby={invalidSpecs ? "seller-invalid-specs" : undefined}
+            onChange={(e) => {
+              edit(e.target.value);
+              setInvalidSpecs(false);
+            }}
+          />
+          {invalidSpecs && (
+            <small id="seller-invalid-specs" role="alert">
+              Use a JSON object, for example {'{"watts":65}'}.
+            </small>
+          )}
         </label>
         {(f.kind === "fixed"
           ? ["price", "stock"]
@@ -160,14 +178,17 @@ export default function Editor({ initial, run, done }) {
         </label>
       )}
       <button
-        disabled={used && approved !== current}
+        disabled={pending || (used && approved !== current)}
         onClick={() => {
           const { id, version, owner, outcome, ...fields } = f;
           let parsed;
           try {
             parsed = JSON.parse(specs);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+              throw new Error("object required");
           } catch {
-            return alert("Check specs JSON");
+            setInvalidSpecs(true);
+            return;
           }
           run(
             "save",

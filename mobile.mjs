@@ -38,7 +38,7 @@ try {
   await p.locator("form button").first().click();
   await p.getByText("maya · Sign out").waitFor();
   await p.getByRole("button", { name: "Ask Relay", exact: true }).click();
-  await p.getByPlaceholder("Ask about this product").fill("45 W");
+  await p.getByPlaceholder("Ask about this product").fill("Does the listing describe it as compact?");
   await p.getByRole("button", { name: "Check compatibility" }).click();
   await p.getByText("Local model unavailable. Check specs manually.").waitFor();
   await p.keyboard.press("Escape");

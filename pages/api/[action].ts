@@ -102,10 +102,15 @@ export default async function handler(
     if (a === "login" || a === "signup") {
       const { email, password } = credentials.parse(b);
       if (hosted && a === "signup" && !email.endsWith("@demo.test"))
-        return res.status(400).json({ error: "This demo uses fictional accounts. Sign up with a unique @demo.test address and a password you do not use elsewhere." });
+        return res.status(400).json({
+          error:
+            "This demo uses fictional accounts. Sign up with a unique @demo.test address and a password you do not use elsewhere.",
+        });
       if (hosted && !authAllowed()) {
         res.setHeader("Retry-After", "60");
-        return res.status(429).json({ error: "Too many demo sign-in attempts. Try again in a minute." });
+        return res.status(429).json({
+          error: "Too many demo sign-in attempts. Try again in a minute.",
+        });
       }
       const raw = randomBytes(32).toString("hex");
       const actor = await tx(async (c: any) => {
@@ -126,7 +131,9 @@ export default async function handler(
       });
       res.setHeader(
         "Set-Cookie",
-        "session=" + raw + "; Path=/; HttpOnly; SameSite=Strict" +
+        "session=" +
+          raw +
+          "; Path=/; HttpOnly; SameSite=Strict" +
           (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
       );
       return res.json(actor);
@@ -153,24 +160,47 @@ export default async function handler(
     ).rows[0];
     if (a === "me") return res.json(u || {});
     if (!u) return res.status(401).json({ error: "Sign in first" });
+    // Return only this seller's own inventory. Never enumerate other sellers' items here.
+    if (a === "seller-inventory") {
+      if (u.role !== "admin")
+        return res.status(403).json({ error: "Seller only" });
+      const { rows } = await pool.query(
+        `select id,title,category,kind,stock,
+          case when outcome is not null then outcome
+            when stock=0 then 'Out of stock'
+            when kind='fixed' then stock::text || ' in stock'
+            when starts>now() then 'Scheduled'
+            when ends<=now() then 'Closing'
+            else 'Live'
+          end as status
+          from items where owner=$1 order by id desc limit 60`,
+        [u.id],
+      );
+      return res.json({ listings: rows });
+    }
     // seller routes
     if (a === "save" || a === "draft" || a === "edit") {
       if (u.role !== "admin")
         return res.status(403).json({ error: "Seller only" });
       if (a === "save") return res.json(await save(b, u.id));
-      if (a === "edit")
-        return res.json(
-          (
-            await pool.query("select * from items where owner=$1 and id=$2", [
-              u.id,
-              integer.parse(b.id),
-            ])
-          ).rows[0] || {},
+      if (a === "edit") {
+        const { rows } = await pool.query(
+          "select * from items where owner=$1 and id=$2",
+          [u.id, integer.parse(b.id)],
         );
+        if (!rows[0])
+          return res.status(404).json({ error: "Listing not found" });
+        return res.json(rows[0]);
+      }
       const notes = z.string().min(4).max(1200).parse(b.notes);
       try {
         return res.json(await evidence(notes));
-      } catch {
+      } catch (failure) {
+        if (process.env.RELAY_DEMO_DIAGNOSTICS === "yes")
+          console.info(
+            "DIAGNOSTIC_SELLER_REJECTION",
+            failure instanceof Error ? failure.message : "unknown",
+          );
         return res.status(503).json({
           error: "Model unavailable or unsupported evidence. Edit manually.",
         });
@@ -226,9 +256,15 @@ export default async function handler(
               : [];
           });
         }
-        const result =
-          (!isRequirement && listingFact(question, item)) ||
-          (await check(question, item));
+        const direct = !isRequirement ? listingFact(question, item) : undefined;
+        // A direct spec is faster. If that field is absent, allow the model to
+        // locate the answer in another spec or the actual seller description.
+        const result = direct?.evidence?.length
+          ? direct
+          : await check(question, item).catch((failure) => {
+              if (direct) return direct;
+              throw failure;
+            });
         if (
           !(
             await pool.query("select 1 from items where id=$1 and version=$2", [

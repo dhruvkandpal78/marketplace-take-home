@@ -1,90 +1,57 @@
-# Relay implementation
+# Relay implementation guide
 
-This guide describes the public release at [`d75127a`](https://github.com/dhruvkandpal78/marketplace-take-home/commit/d75127a37348883665ffa2d16ff7c8afb683bb38). Local inference is optional; the hosted demo uses fictional records, mock payments, and a private Postgres connection.
+This guide describes the code, not the original proposed design. Relay is a synthetic assessment demo, not a production marketplace. The public Render deployment may be behind the local submission build; it does not run local inference.
 
-## Runtime
+## From browser to database
 
 ```mermaid
 flowchart LR
-    Browser["Browser: catalogue, bids, cart, seller editor"]
-    Web["Next.js: UI and API"]
-    DB[("PostgreSQL")]
-    Worker["Settlement worker"]
-    Model["Ollama: Qwen2.5 1.5B (local, optional)"]
-    Browser -->|HTTP actions| Web
-    Web -->|Shared SSE snapshots| Browser
-    Web -->|Queries and transactions| DB
-    Worker -->|Lock, recheck, settle| DB
-    Web -.->|Optional local inference| Model
+ B[Browser: catalogue, seller, cart, My Bids] -->|JSON requests| N[Next.js pages and API]
+ N -->|One shared snapshot feed per process| B
+ N -->|Transactions and exact product evidence| P[(PostgreSQL)]
+ W[Settlement worker] -->|Due index and item row lock| P
+ N -->|Bounded structured inference| L[Local Ollama / compatible endpoint]
 ```
 
-The Next.js application and the separate settlement worker share one database. Render starts both from `render-start.mjs`. A Bootstrap seed adds sample listings without resetting existing bids or orders. PostgreSQL owns inventory and auction decisions. The browser animates the countdown from the server's clock and monotonic elapsed time. SSE broadcasts a shared catalogue snapshot rather than querying separately for every connected viewer.
+Next.js owns the page and API; the separate worker closes auctions even when every browser is gone. We use PostgreSQL row locks rather than browser state or a process lock so multiple requests and the worker make decisions against the same committed inventory. SSE is one-way and the browser submits ordinary HTTP mutations, so WebSockets are unnecessary here. One shared snapshot read, not one query per viewer, drives updates. Its full snapshots are a simplicity trade-off for this small seeded catalogue.
 
-## Data model
+## Schema and invariants
 
 ```mermaid
 erDiagram
-    USERS ||--o{ SESSIONS : owns
-    USERS ||--o{ ITEMS : sells
-    USERS ||--o{ BIDS : places
-    ITEMS ||--o{ BIDS : receives
-    USERS ||--o{ ORDERS : buys
-    ITEMS ||--o{ ORDERS : records
-    USERS ||--o{ BID_RECEIPTS : scopes
-    ITEMS ||--o{ BID_RECEIPTS : scopes
-    BIDS ||--o| BID_RECEIPTS : records
-    USERS {
-      int id PK
-      text email UK
-      text role
-    }
-    SESSIONS {
-      text token PK
-      int uid FK
-      timestamptz expires
-    }
-    ITEMS {
-      int id PK
-      int owner FK
-      text kind
-      jsonb specs
-      int stock
-      int version
-    }
-    BIDS {
-      int id PK
-      int auction_id FK
-      int buyer FK
-      int amount_minor
-    }
-    ORDERS {
-      int id PK
-      int buyer FK
-      int item FK
-      text listing_color
-      bool won
-      bool paid
-    }
-    BID_RECEIPTS {
-      int buyer PK,FK
-      int auction_id PK,FK
-      string request_key PK
-      int bid_id FK,UK
-      jsonb result
-    }
+  USERS ||--o{ SESSIONS : authenticates
+  USERS ||--o{ ITEMS : owns
+  USERS ||--o{ BIDS : places
+  ITEMS ||--o{ BIDS : receives
+  USERS ||--o{ ORDERS : purchases
+  ITEMS ||--o{ ORDERS : supplies
+  USERS ||--o{ BID_RECEIPTS : retries
+  ITEMS ||--o{ BID_RECEIPTS : scopes
+  BIDS ||--o| BID_RECEIPTS : records
 ```
 
-The standalone `demo_upgrades` table records applied synthetic seed batches; it has no foreign keys. Monetary amounts are integer paise. Cart state is client-side.
+- `items` holds both the catalogue and auction terms. Pure auctions have no Buy Now price; non-fixed listings have at most one stock unit. Stock cannot go negative. Timestamps are compared against a database clock. Prices and bids are integer INR paise.
+- `bids` enforces a unique (auction ID, amount), even if an application bug attempts a duplicate. `bid_receipts` gives the same authenticated buyer and listing a stable replay result for the same key and amount. The application refuses to reuse a key for another amount.
+- `orders` records item, buyer, quoted amount and whether it was won or paid. There can be only one winning order per item. New purchases retain the listed color and category; older purchases may not.
+- `sessions` stores a digest of the random session token. Passwords use salted scrypt. Buyer signup cannot grant the seller role. Seller API calls check the session and ownership; public seller landing is not authorization.
 
-## Transaction contract
+### What happens in a race?
 
-- **Bid:** `POST /api/bid` takes a listing ID and amount, plus an `Idempotency-Key` of 1–128 letters, digits, underscores or hyphens. It locks the listing and reads database time after the lock. No self-bids, leader rebids, or late bids. An eligible bid with at most two minutes left appends two minutes. The accepted bid and its receipt commit together.
-- **Retry:** Repeating a key for the same buyer, listing, and amount returns the committed result, even after the auction closes. An amount change for that key conflicts. If the transaction rolled back, no receipt is left behind.
-- **Checkout and settlement:** Cart contents do not reserve stock. The server locks and validates price, version and inventory. Hybrid Buy Now is allowed while live and before the first bid. Settlement awards a single winning unit when the bid meets the reserve; Pay Now records only a simulated payment. Orders snapshot the purchased color.
-- **Account and catalogue:** `GET /api/snapshot` and `GET /api/events` are public. Buyer bid history, orders, and payments are scoped to the signed-in buyer. Seller editing is scoped to the seller and the listing they own. Category matching and catalogue filtering use the loaded snapshot, not server-side search.
+1. Check a committed receipt before a retry, then lock the item and recheck. The seller edit, bid, purchase and settlement paths do not get separate competing locks for the same item.
+2. Sample database time after locking, validate the auction is still live, then validate the current high bid and increment. On a qualifying late bid, add exactly two minutes to the existing deadline. A rejected bid does not extend it.
+3. Commit the new bid, deadline, version and receipt together. A second buyer with the same amount cannot be accepted. The competing request must meet the newly raised minimum.
+4. Settlement scans due items and rechecks under the same lock. When the reserve is met it claims one stock unit and creates a pending win in one transaction. Mock Pay Now does not touch stock.
+5. Checkout locks all item rows in sorted order; a fixed listing checks the requested quantity and a hybrid requires an active auction with no accepted bid. Any unavailable line rolls back the whole cart instead of overselling.
 
-## AI behavior and limits
+## AI boundaries
 
-Ask Relay answers supported product facts from listing fields and can recommend available fixed-price alternatives against supported filters. Local model checks cover supported connector and wattage questions, including strictly formatted description evidence when applicable; insufficient or conflicting evidence is not treated as proof. Seller assistance extracts and validates source lines, then arranges the supplied copy for review. It is **not** free-form listing generation from rough bullets or photos.
+| Feature | The model does | Code verifies |
+| --- | --- | --- |
+| Seller draft from rough notes | Selects the title fact, description facts, category and tags | Returned JSON matches the schema; factual phrases are selected from the supplied lines and shown with evidence; seller reviews the editable fields before publishing |
+| Buyer product Q&A | Selects relevant facts from the current listing’s descriptions and specs for ordinary questions | Listing version, evidence IDs, exact text, typed wattage and supported connector comparisons; ambiguous or absent evidence remains unknown |
 
-This is a demonstration, not production: no real payments or shipping, no persistent cart, no hosted model, and free hosting can sleep and expire. The sample catalogue uses demo renders. Long-running operations and load capacity have not been benchmarked.
+Qwen2.5 1.5B was selected as a compact local model, not a claim that it outperforms hosted models. The API switches between the Ollama and compatible provider via environment configuration. Results are bounded and validated. If the service is unavailable, commerce and manual editing continue. There is no cross-catalogue vector search; exact structured lookup plus small per-product evidence fits the task. Product photos never establish technical claims. Supported wattage and connector comparisons run deterministically and need not call the model.
+
+## Scope
+
+The app does not charge, contact, or ship to anyone. No proxy bidding, external-model benchmark, shipping or real seller signup. The local example administrator is for an isolated synthetic database only and must not be enabled with those credentials in a public deployment. Docker Compose is provided; check the verification notes before calling a setup path tested. A first install may need package, container, and model downloads; preloaded native inference does not need a cloud model API.
