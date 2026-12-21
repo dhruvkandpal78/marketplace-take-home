@@ -59,6 +59,38 @@ function timing(r, now) {
       .join(":")
   );
 }
+function ListingFacts({ listing, now }: { listing: Listing; now: number }) {
+  const fixed = listing.kind === "fixed";
+  const scheduled =
+    !listing.outcome && !fixed && Date.parse(listing.starts) > now;
+  const state =
+    fixed && !listing.outcome && listing.stock
+      ? "Available · " + timing(listing, now)
+      : timing(listing, now).replace(/^Starts in /, "");
+
+  return (
+    <div className="relay-listing-facts">
+      <div>
+        <span className="relay-fact-label">
+          {fixed ? "Price" : listing.high ? "High bid" : "Starting bid"}
+        </span>
+        <strong>{money(price(listing))}</strong>
+      </div>
+      <div>
+        <span className="relay-fact-label">
+          {listing.outcome
+            ? "Result"
+            : fixed
+              ? "Stock"
+              : scheduled
+                ? "Starts in"
+                : "Time left"}
+        </span>
+        <span className="relay-listing-status">{state}</span>
+      </div>
+    </div>
+  );
+}
 async function api(route, data = {}) {
   const key = route === "bid" ? crypto.randomUUID() : undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -472,12 +504,15 @@ export default function Home() {
             </div>
           </details>
           <button
-            className="shop-nav-link"
+            className="shop-nav-link relay-control relay-quiet"
             onClick={() => shopPage("Live Auctions")}
           >
             Live Auctions
           </button>
-          <button className="shop-nav-link" onClick={() => shopPage("Deals")}>
+          <button
+            className="shop-nav-link relay-control relay-quiet"
+            onClick={() => shopPage("Deals")}
+          >
             Deals
           </button>
           <div
@@ -542,7 +577,7 @@ export default function Home() {
           </div>
           {buyer && (
             <button
-              className="outline cart-trigger"
+              className="cart-trigger relay-control relay-secondary"
               onClick={() => setCartOpen(true)}
             >
               Cart ·{" "}
@@ -565,7 +600,10 @@ export default function Home() {
             <button
               key={t}
               className={
-                tab === t || (t === "My Bids" && tab === "My wins") ? "on" : ""
+                "relay-control relay-quiet" +
+                (tab === t || (t === "My Bids" && tab === "My wins")
+                  ? " on"
+                  : "")
               }
               onClick={() => {
                 open({});
@@ -577,6 +615,7 @@ export default function Home() {
             </button>
           ))}
           <button
+            className="relay-control relay-secondary"
             onClick={() => (user.email ? run("logout", {}, signed) : account())}
           >
             {user.email ? user.email.split("@")[0] + " · Sign out" : "Account"}
@@ -585,7 +624,10 @@ export default function Home() {
       </header>
       <main>
         {tab !== "Market" && (
-          <button className="back" onClick={() => go()}>
+          <button
+            className="back relay-control relay-quiet"
+            onClick={() => go()}
+          >
             ← Market
           </button>
         )}
@@ -611,12 +653,13 @@ export default function Home() {
                     </p>
                     <div className="actions">
                       <button
+                        className="relay-control relay-primary"
                         onClick={() => browse("All categories", "Newest")}
                       >
                         Shop all gear <span aria-hidden>→</span>
                       </button>
                       <button
-                        className="outline"
+                        className="relay-control relay-secondary"
                         onClick={() => browse("All categories", "Ending soon")}
                       >
                         Ending soon
@@ -665,12 +708,17 @@ export default function Home() {
                   <h2>Explore the collection</h2>
                   <div className="arrows">
                     <button
+                      className="relay-control relay-quiet relay-icon"
                       aria-label="Previous products"
                       onClick={() => slide(-1)}
                     >
                       ←
                     </button>
-                    <button aria-label="Next products" onClick={() => slide(1)}>
+                    <button
+                      className="relay-control relay-quiet relay-icon"
+                      aria-label="Next products"
+                      onClick={() => slide(1)}
+                    >
                       →
                     </button>
                   </div>
@@ -691,19 +739,14 @@ export default function Home() {
                       onClick={() => go("Listing", x.id)}
                     >
                       <Art category={x.category} title={x.title} />
-                      <div>
+                      <div className="relay-listing-copy">
                         <small>{x.category}</small>
                         <h3>{x.title}</h3>
-                        <span>
-                          {x.kind === "fixed"
-                            ? "Price"
-                            : x.high
-                              ? "High bid"
-                              : "Starts at"}{" "}
-                          {money(price(x))}
-                        </span>
+                        <ListingFacts listing={x} now={now} />
                       </div>
-                      <i aria-hidden>→</i>
+                      <i className="relay-card-arrow" aria-hidden>
+                        →
+                      </i>
                     </button>
                   ))}
                 </div>
@@ -717,10 +760,20 @@ export default function Home() {
                     : "Browse live lots and open a listing to place a bid."}
                 </p>
                 {tab === "Live Auctions" && !user.email && (
-                  <button onClick={account}>Sign in to bid</button>
+                  <button
+                    className="relay-control relay-primary"
+                    onClick={account}
+                  >
+                    Sign in to bid
+                  </button>
                 )}
                 {tab === "Live Auctions" && buyer && (
-                  <button onClick={() => go("My Bids")}>My Bids</button>
+                  <button
+                    className="relay-control relay-secondary"
+                    onClick={() => go("My Bids")}
+                  >
+                    My Bids
+                  </button>
                 )}
               </div>
             )}
@@ -778,12 +831,12 @@ export default function Home() {
             <div className="grid">
               {visible.map((x) => (
                 <button
-                  className="card"
+                  className="card relay-listing-card"
                   key={x.id}
                   onClick={() => go("Listing", x.id)}
                 >
                   <Art category={x.category} title={x.title} />
-                  <div className="meta">
+                  <div className="meta relay-listing-copy">
                     <small>
                       {x.kind === "hybrid"
                         ? "Auction + Buy Now"
@@ -792,30 +845,7 @@ export default function Home() {
                           : "Auction"}
                     </small>
                     <h3>{x.title}</h3>
-                    <div className="row figures">
-                      <div>
-                        <span>
-                          {x.high
-                            ? "High bid"
-                            : x.kind === "fixed"
-                              ? "Price"
-                              : "Starting bid"}
-                        </span>
-                        <strong>{money(price(x))}</strong>
-                      </div>
-                      <div>
-                        <span>
-                          {x.outcome
-                            ? "Result"
-                            : x.kind === "fixed"
-                              ? "Stock"
-                              : Date.parse(x.starts) > now
-                                ? "Scheduled"
-                                : "Time left"}
-                        </span>
-                        <time>{timing(x, now)}</time>
-                      </div>
-                    </div>
+                    <ListingFacts listing={x} now={now} />
                   </div>
                 </button>
               ))}
@@ -893,17 +923,23 @@ export default function Home() {
                   }
                 />
               </label>
-              <button type="submit">
+              <button className="relay-control relay-primary" type="submit">
                 {tab === "Create account" ? "Create buyer account" : "Sign in"}
               </button>
             </form>
             {tab === "Sign in" && (
-              <button className="outline" onClick={() => go("Create account")}>
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => go("Create account")}
+              >
                 Create a buyer account
               </button>
             )}
             {tab === "Create account" && (
-              <button className="outline" onClick={() => go("Sign in")}>
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => go("Sign in")}
+              >
                 Back to sign in
               </button>
             )}
