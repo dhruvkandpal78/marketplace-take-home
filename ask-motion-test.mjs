@@ -101,7 +101,7 @@ try {
       await wait(550);
       assert.equal(await dialog.count(), 1);
       assert.equal(await input.inputValue(), "45 W");
-      await nav("Market").focus(); // Move focus without activating navigation.
+      await nav("Relay").focus(); // Move focus without activating navigation.
       await dialog.hover();
       await page.mouse.move(2, 2);
       await dialog.waitFor({ state: "hidden" });
