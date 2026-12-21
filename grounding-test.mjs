@@ -53,6 +53,27 @@ test("seller draft counts omitted nonblank lines without exposing their text", (
   }
 });
 
+test("seller draft omits pasted category and tag labels before selecting facts", () => {
+  const text = "1. Category: Home\nTitle: Pebble desk lamp\n- Tags: studio, commute\nDescription: Frosted glass shade";
+  const source = sellerSource(text);
+  assert.deepEqual(source.map(({ line }) => line), [2, 4]);
+  const draft = verifySellerDraft(
+    { titleLine: 2, details: [4], tags: [], category: "Home" },
+    source,
+  );
+  assert.equal(draft.values.title, "Pebble desk lamp");
+  assert.equal(draft.values.description, "Pebble desk lamp. Frosted glass shade.");
+  assert.deepEqual(draft.refs.map(({ quote }) => quote), [
+    "Title: Pebble desk lamp",
+    "Description: Frosted glass shade",
+  ]);
+  assert.deepEqual(omittedSellerLines(text, draft.refs), [1, 3]);
+  assert.equal(
+    sellerSource("Quiet headphones\nLifetime warranty\nCategory: Audio").length,
+    1,
+  );
+});
+
 test("seller draft preserves equivalent ratings and separately labeled input and output", () => {
   const lines = [
     "charger",

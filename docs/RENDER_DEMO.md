@@ -53,3 +53,7 @@ Live smoke on release `a60750ac9df84fedf138b346e2c1ac96f815b9a4` returned HTTP 4
 Live Chromium on release `5572076412a55d9d2111d1f1828432d0f149980c` displayed a MiniLM suggestion and left a manually entered title unchecked. Applying the selected description preserved the title and saved nothing.
 
 The request pacing follow-up admits one hosted inference attempt per seller every five seconds. An early repeat returns HTTP 429 with a short `Retry-After` value and leaves manual editing available. The per-seller window is held only in process memory and expires automatically. Buyer requests use their existing path.
+
+Live Chromium on release `29a15780dc74f7df9ed46c2913ad9b77d4b2c088` showed that undo cleared an applied description and preserved a later manual title. The listing was never saved.
+
+Pasted `Category:` and `Tags:` lines are marked as omitted. `Title:` and `Description:` labels are accepted and retained in the source quotes. A local hosted-mode pass checked six fictional note sets across audio, apparel, home, power and an unclassified item, plus buyer cable evidence, wattage and an unsupported detail.
