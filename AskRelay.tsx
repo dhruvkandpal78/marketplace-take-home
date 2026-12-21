@@ -181,7 +181,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
         <button
           ref={launcher}
           type="button"
-          className="ask-launch"
+          className="ask-launch relay-control relay-primary"
           aria-haspopup="dialog"
           aria-expanded={false}
           onClick={() => setOpen(true)}
@@ -195,7 +195,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
             <button
               ref={close}
               type="button"
-              className="outline"
+              className="relay-control relay-secondary relay-compact"
               onClick={() => dismiss(true)}
             >
               Minimize
@@ -252,7 +252,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                           <div key={item.id}>
                             <button
                               type="button"
-                              className="outline"
+                              className="relay-control relay-secondary relay-compact"
                               onClick={() => onListing(item.id)}
                             >
                               {item.title}
@@ -284,7 +284,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                       <button
                         key={key}
                         type="button"
-                        className="outline"
+                        className="relay-control relay-secondary relay-compact"
                         onClick={() => {
                           setQuestion(text);
                           input.current?.focus();
@@ -344,6 +344,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                     />
                     <button
                       type="submit"
+                      className="relay-control relay-primary"
                       aria-label="Check compatibility"
                       title="Send product question"
                       disabled={pending || !question.trim()}
