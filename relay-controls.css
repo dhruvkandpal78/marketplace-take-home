@@ -88,7 +88,7 @@
 }
 
 .pick > .relay-listing-copy {
-  padding: 12px 12px 14px;
+  padding: 12px 44px 14px;
 }
 
 .relay-listing-copy h3 {
@@ -132,12 +132,8 @@
 }
 
 .pick .relay-card-arrow {
-  position: static;
-  align-self: end;
-  margin: 0 12px 10px;
   background: var(--relay-control-hover);
   color: var(--ink);
-  transform: none;
 }
 
 @media (max-width: 740px) {
