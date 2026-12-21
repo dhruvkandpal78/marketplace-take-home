@@ -15,8 +15,6 @@ services:
         value: "yes"
       - key: MODEL_URL
         value: http://127.0.0.1:1
-      - key: RELAY_VISITOR_PASSWORD
-        generateValue: true
       - key: RELAY_SELLER_PASSWORD
         generateValue: true
       - key: DATABASE_URL

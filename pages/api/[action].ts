@@ -19,6 +19,19 @@ const credentials = z.strictObject({
   email: z.email().max(150).toLowerCase(),
   password: z.string().min(8).max(100),
 });
+const hosted = process.env.RELAY_HOSTED_DEMO === "yes";
+let authWindow = 0;
+let authAttempts = 0;
+// Bound synchronous password work on the single free demo instance. Per-user
+// limits and a durable rate limiter would be required for a production launch.
+function authAllowed() {
+  const now = Date.now();
+  if (now >= authWindow) {
+    authWindow = now + 60000;
+    authAttempts = 0;
+  }
+  return ++authAttempts <= 48;
+}
 const clients = new Set<NextApiResponse>();
 let latest: any,
   requested = 0;
@@ -62,6 +75,7 @@ export default async function handler(
       return res.json(latest || null);
     }
     if (req.method === "GET" && a === "events") {
+      if (hosted && clients.size >= 40) return res.status(503).end();
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "X-Accel-Buffering": "no",
@@ -81,6 +95,12 @@ export default async function handler(
     const token = digest(req.cookies.session || "");
     if (a === "login" || a === "signup") {
       const { email, password } = credentials.parse(b);
+      if (hosted && a === "signup" && !email.endsWith("@demo.test"))
+        return res.status(400).json({ error: "This demo uses fictional accounts. Sign up with a unique @demo.test address and a password you do not use elsewhere." });
+      if (hosted && !authAllowed()) {
+        res.setHeader("Retry-After", "60");
+        return res.status(429).json({ error: "Too many demo sign-in attempts. Try again in a minute." });
+      }
       const raw = randomBytes(32).toString("hex");
       const actor = await tx(async (c: any) => {
         const u = (

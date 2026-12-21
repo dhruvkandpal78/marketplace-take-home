@@ -1,8 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 if (process.env.RELAY_HOSTED_DEMO !== "yes" || !process.env.DATABASE_URL ||
-    (process.env.RELAY_VISITOR_PASSWORD || "").length < 20 ||
     (process.env.RELAY_SELLER_PASSWORD || "").length < 20) {
-  throw Error("Configure the hosted demo database and separate access/seller passwords");
+  throw Error("Configure the hosted demo database and seller password");
 }
 const seeded = spawnSync(process.execPath, ["seed.mjs"], { stdio: "inherit" });
 if (seeded.status !== 0) process.exit(seeded.status ?? 1);

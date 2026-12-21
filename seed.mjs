@@ -1,4 +1,5 @@
-import { pool, tx, hash } from "./lib/db.mjs";
+import { pool, tx, hash, matches } from "./lib/db.mjs";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 const hosted = process.env.RELAY_HOSTED_DEMO === "yes";
 const sellerPass = process.env.RELAY_SELLER_PASSWORD;
@@ -14,13 +15,27 @@ await tx(async (c) => {
   )
     throw Error("Demo only");
   await c.query(readFileSync("schema.sql", "utf8"));
+  if (hosted) {
+    // Move the two old shared buyer fixtures off the publicly known password.
+    // Existing private bids and orders remain; their old sessions stop working.
+    const { rows } = await c.query(
+      "select id,password from users where email in ('maya@demo.test','leo@demo.test') and role='buyer'"
+    );
+    for (const buyer of rows) {
+      if (!matches("counterpoint", buyer.password)) continue;
+      await c.query("update users set password=$1 where id=$2", [
+        hash(randomBytes(32).toString("hex")), buyer.id,
+      ]);
+      await c.query("delete from sessions where uid=$1", [buyer.id]);
+    }
+  }
   if (!fresh && (await c.query("select 1 from users limit 1")).rowCount) return;
   for (const name of ["studio", "maya", "leo"])
     await c.query(
       "insert into users(email,password,role) values($1,$2,$3) on conflict do nothing",
       [
         name + "@demo.test",
-        hash(hosted && name === "studio" ? sellerPass : "counterpoint"),
+        hash(hosted ? (name === "studio" ? sellerPass : randomBytes(32).toString("hex")) : "counterpoint"),
         name === "studio" ? "admin" : "buyer",
       ],
     );
