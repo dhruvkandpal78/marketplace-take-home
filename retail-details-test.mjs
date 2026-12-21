@@ -13,13 +13,16 @@ try {
     await page.goto("http://127.0.0.1:3000");
     const button = (name) => page.getByRole("button", { name, exact: true });
     await button("Account").click();
+    await page
+      .getByRole("button", { name: "Sign in as a buyer", exact: true })
+      .click();
     await page.locator("[name=email]").fill("maya@demo.test");
     await page.locator("[name=password]").fill("counterpoint");
     await page
       .locator("form button[type=submit]")
       .filter({ hasText: "Sign in" })
       .click();
-    await page.getByText("maya · Sign out").waitFor();
+    await page.getByRole("heading", { name: "Buyer dashboard" }).waitFor();
     async function open(title) {
       await page
         .getByRole("textbox", { name: "Quick product search" })

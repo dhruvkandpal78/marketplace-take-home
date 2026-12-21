@@ -1611,14 +1611,6 @@ body:has(.ask-relay) .footer-base {
   .ask-panel-content { padding-bottom: 12px; }
 }
 
-.market-seller-link {
-  color: var(--green);
-  text-underline-offset: 4px;
-  font-size: 13px;
-  font-weight: 650;
-  padding: 8px 6px;
-  white-space: nowrap;
-}
 .seller-topbar {
   justify-content: space-between;
 }
@@ -1713,4 +1705,46 @@ body:has(.ask-relay) .footer-base {
     from { opacity: .66; transform: translateY(6px); }
     to { opacity: 1; transform: none; }
   }
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.account-dashboard p {
+  overflow-wrap: anywhere;
+}
+.account-error {
+  margin: 0;
+  color: var(--ink);
+}
+
+.auth-card {
+  padding: clamp(16px, 5vw, 28px);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(150deg, #fcfcf9, #edf6f0);
+}
+.auth-card h1 {
+  margin: 0 0 16px;
+}
+.auth-card form,
+.auth-actions {
+  display: grid;
+  gap: 10px;
+}
+.auth-card form {
+  margin-bottom: 10px;
+}
+.auth-card button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 7px;
+  padding: 10px 14px;
+}
+.auth-card .auth-back {
+  background: transparent;
+  color: var(--green);
+  text-decoration: underline;
 }

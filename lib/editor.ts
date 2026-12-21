@@ -20,7 +20,7 @@ const listing = z.strictObject({
   step: money,
   reserve: money.or(z.literal(0)),
 });
-export async function save(body: any, owner: number) {
+export async function save(body: any, owner: number, demoPrivate: boolean) {
   const { id, version, fields } = z
     .strictObject({
       id: money.optional(),
@@ -38,6 +38,24 @@ export async function save(body: any, owner: number) {
   const keys = Object.keys(fields),
     values = Object.values(fields);
   return tx(async (c: any) => {
+    if (demoPrivate) {
+      // Serialize saves from this seller, including parallel attempts at the quota.
+      await c.query("select id from users where id=$1 for update", [owner]);
+      requireState(
+        Object.keys(fields.specs).length <= 20,
+        "Use up to 20 specifications",
+      );
+      if (!id) {
+        const { rows } = await c.query(
+          "select count(*)::int as total from items where owner=$1",
+          [owner],
+        );
+        requireState(
+          rows[0].total < 10,
+          "Each demo seller can save up to 10 listings",
+        );
+      }
+    }
     if (id) {
       const { item, high, expired } = await lock(c, id);
       requireState(
@@ -64,10 +82,12 @@ export async function save(body: any, owner: number) {
       await c.query(
         "insert into items(" +
           keys.join(",") +
-          ",owner) values (" +
-          [...values, owner].map((_, i) => "$" + (i + 1)).join(",") +
+          ",owner,demo_private) values (" +
+          [...values, owner, demoPrivate]
+            .map((_, i) => "$" + (i + 1))
+            .join(",") +
           ") returning id",
-        [...values, owner],
+        [...values, owner, demoPrivate],
       )
     ).rows[0];
   });

@@ -47,12 +47,24 @@ try {
   await p.screenshot({ path: out + "/catalogue.png" });
   async function login(name) {
     await click("Account");
+    await p
+      .getByRole("button", {
+        name: name === "studio" ? "Sign in as a seller" : "Sign in as a buyer",
+        exact: true,
+      })
+      .click();
     await p.locator("[name=email]").fill(name + "@demo.test");
     await p.locator("[name=password]").fill("counterpoint");
     await p.locator("form button").first().click();
-    await p.getByText(name + " · Sign out").waitFor();
+    await p
+      .getByRole("heading", {
+        name: name === "studio" ? "Seller dashboard" : "Buyer dashboard",
+        exact: true,
+      })
+      .waitFor();
   }
   await login("maya");
+  await p.locator("header .logo").click();
   await p.locator(".card").first().click();
   await p.locator("input[type=number]").fill("100");
   await click("Place bid");
@@ -62,9 +74,10 @@ try {
   await click("Check compatibility");
   await p.getByText("Compatible", { exact: true }).waitFor({ timeout: 48000 });
   await shoot("auction");
-  await click("maya · Sign out");
+  await click("Account");
+  await click("Sign out");
   await login("studio");
-  await click("Sell");
+  await click("New listing");
   await p
     .locator("textarea")
     .fill(

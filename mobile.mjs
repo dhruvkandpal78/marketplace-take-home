@@ -30,15 +30,19 @@ try {
   const first = p.locator(".card").first();
   assert.match(await first.innerText(), /Arc charger Air/);
   assert.match(await first.locator("time").innerText(), /^00:0[12]:/);
+  const listingId = await first.getAttribute("data-listing-id");
   await first.click();
   await fits();
   await p.getByText("Sign in to participate").click();
   await p.locator("input[name=email]").fill("maya@demo.test");
   await p.locator("input[type=password]").fill("counterpoint");
   await p.locator("form button").first().click();
-  await p.getByText("maya · Sign out").waitFor();
+  await p.getByRole("heading", { name: "Buyer dashboard" }).waitFor();
+  await p.goto(`http://127.0.0.1:3000/#item-${listingId}`);
   await p.getByRole("button", { name: "Ask Relay", exact: true }).click();
-  await p.getByPlaceholder("Ask about this product").fill("Does the listing describe it as compact?");
+  await p
+    .getByPlaceholder("Ask about this product")
+    .fill("Does the listing describe it as compact?");
   await p.getByRole("button", { name: "Check compatibility" }).click();
   await p.getByText("Local model unavailable. Check specs manually.").waitFor();
   await p.keyboard.press("Escape");

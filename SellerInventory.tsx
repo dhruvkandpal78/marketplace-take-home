@@ -51,7 +51,7 @@ export default function SellerInventory({
         </>
       )}
       {!state.loading && !state.error && !state.rows.length && (
-        <p>No listings yet. Publish your first item above.</p>
+        <p>No listings yet. Use New listing to add your first item.</p>
       )}
       {state.rows.length > 0 && (
         <ul>

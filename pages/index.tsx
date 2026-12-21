@@ -88,6 +88,8 @@ export default function Home() {
   const [rows, list] = useState<Listing[]>([]),
     [now, tick] = useState(0),
     [online, live] = useState(false);
+  const [authRole, setAuthRole] = useState<"buyer" | "seller">("buyer");
+  const [authError, setAuthError] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
   const [user, login] = useState<any>({}),
     [tab, page] = useState("Market"),
@@ -159,8 +161,15 @@ export default function Home() {
     if (!sessionReady) return;
     function enterSeller() {
       if (location.hash !== "#seller") return;
-      open({});
-      go(user.role === "admin" ? "Sell" : "Seller sign-in");
+      if (user.role === "buyer") {
+        go("Buyer dashboard");
+        say("Sign out of your buyer account to sign in as a seller.");
+      } else if (user.role === "seller" || user.role === "admin") {
+        go("Seller dashboard");
+      } else {
+        setAuthRole("seller");
+        go("Sign in");
+      }
       window.history.replaceState(
         null,
         "",
@@ -173,7 +182,7 @@ export default function Home() {
   }, [sessionReady, user.role]);
   const r = rows.find((x) => x.id === id);
   const buyer = user.role === "buyer",
-    admin = user.role === "admin";
+    seller = user.role === "seller" || user.role === "admin";
   const [sellerRevision, setSellerRevision] = useState(0);
   const [myBids, setMyBids] = useState<BidSummary[]>([]);
   const [bidsLoading, setBidsLoading] = useState(true);
@@ -238,6 +247,7 @@ export default function Home() {
     select(item);
     page(t);
     say("");
+    setAuthError("");
     set("");
     record([]);
     window.scrollTo(0, 0);
@@ -246,21 +256,49 @@ export default function Home() {
         .then(load)
         .catch((e) => say(e.message));
   }
-  const [accountIntent, setAccountIntent] = useState<{
-    tab: string;
-    item: number;
-  }>();
-  function account() {
-    setAccountIntent({ tab, item: id });
+  function startSignIn(role: "buyer" | "seller") {
+    setAuthRole(role);
     go("Sign in");
+  }
+  function account() {
+    go(buyer ? "Buyer dashboard" : seller ? "Seller dashboard" : "Account");
   }
   function signed(u) {
     login(u);
     fill([]);
     load([]);
-    setAccountIntent(undefined);
-    if (u.email && accountIntent) go(accountIntent.tab, accountIntent.item);
-    else go();
+    open({});
+    setCartOpen(false);
+    go(
+      u.role === "buyer"
+        ? "Buyer dashboard"
+        : u.email
+          ? "Seller dashboard"
+          : "Account",
+    );
+  }
+  const creating = tab === "Create account";
+  async function submitAccount(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setAuthError("");
+    if (creating && !String(data.email).toLowerCase().endsWith("@demo.test")) {
+      setAuthError(
+        "Use an address ending in @demo.test, such as name@demo.test.",
+      );
+      return;
+    }
+    wait(true);
+    try {
+      signed(
+        await api(creating ? "signup" : "login", { ...data, role: authRole }),
+      );
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Try again.");
+    } finally {
+      wait(false);
+    }
   }
   const matches = (item: Listing, query: string) =>
     [item.title, item.tags, item.description, item.category]
@@ -553,34 +591,7 @@ export default function Home() {
           )}
         </div>
         <nav>
-          {!admin && (
-            <a className="market-seller-link" href="/sell">
-              Sell on Relay
-            </a>
-          )}
-          {[
-            "Market",
-            ...(buyer ? ["My Bids", "Orders"] : admin ? ["Sell"] : []),
-          ].map((t) => (
-            <button
-              key={t}
-              className={
-                tab === t || (t === "My Bids" && tab === "My wins") ? "on" : ""
-              }
-              onClick={() => {
-                open({});
-                go(t);
-              }}
-            >
-              {t}
-              {t === "Cart" ? " · " + cart.length : ""}
-            </button>
-          ))}
-          <button
-            onClick={() => (user.email ? run("logout", {}, signed) : account())}
-          >
-            {user.email ? user.email.split("@")[0] + " · Sign out" : "Account"}
-          </button>
+          <button disabled={!sessionReady} onClick={account}>Account</button>
         </nav>
       </header>
       <main>
@@ -717,7 +728,9 @@ export default function Home() {
                     : "Browse live lots and open a listing to place a bid."}
                 </p>
                 {tab === "Live Auctions" && !user.email && (
-                  <button onClick={account}>Sign in to bid</button>
+                  <button onClick={() => startSignIn("buyer")}>
+                    Sign in to bid
+                  </button>
                 )}
                 {tab === "Live Auctions" && buyer && (
                   <button onClick={() => go("My Bids")}>My Bids</button>
@@ -831,107 +844,169 @@ export default function Home() {
             )}
           </>
         )}
-        {["Sign in", "Seller sign-in", "Create account"].includes(tab) && (
+        {tab === "Account" && !user.email && (
           <section className="account-form">
-            <h2>
-              {tab === "Seller sign-in"
-                ? "Seller sign-in"
-                : tab === "Create account"
-                  ? "Create account"
-                  : "Sign in"}
-            </h2>
-            {tab === "Seller sign-in" && (
-              <p>
-                Use an existing seller account to open the listing workspace.
-              </p>
-            )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(
-                  tab === "Create account" ? "signup" : "login",
-                  Object.fromEntries(new FormData(e.currentTarget)),
-                  tab === "Seller sign-in"
-                    ? (account) => {
-                        login(account);
-                        fill([]);
-                        load([]);
-                        if (account.role === "admin") {
-                          open({});
-                          go("Sell");
-                        } else {
-                          go();
-                          say(
-                            "Signed in as a buyer. The seller workspace requires a seller account.",
-                          );
-                        }
-                      }
-                    : signed,
-                );
-              }}
-            >
+            <h1>Account</h1>
+            <div className="account-actions">
+              <button onClick={() => startSignIn("buyer")}>
+                Sign in as a buyer
+              </button>
+              <button className="outline" onClick={() => startSignIn("seller")}>
+                Sign in as a seller
+              </button>
+            </div>
+          </section>
+        )}
+        {["Sign in", "Create account"].includes(tab) && !user.email && (
+          <section className="account-form auth-card" key={tab + authRole}>
+            <h1>
+              {creating
+                ? `Create a ${authRole} account`
+                : `Sign in as a ${authRole}`}
+            </h1>
+            <form onSubmit={submitAccount}>
               <label>
                 Email
                 <input
                   required
                   name="email"
                   type="email"
+                  maxLength={150}
                   autoComplete="email"
+                  aria-describedby={creating ? "demo-email-help" : undefined}
                 />
+                {creating && (
+                  <small id="demo-email-help">
+                    Use a fictional address such as name@demo.test.
+                  </small>
+                )}
               </label>
               <label>
                 Password
                 <input
                   required
                   minLength={8}
+                  maxLength={100}
                   name="password"
                   type="password"
-                  autoComplete={
-                    tab === "Create account"
-                      ? "new-password"
-                      : "current-password"
-                  }
+                  autoComplete={creating ? "new-password" : "current-password"}
                 />
+                {creating && (
+                  <small>
+                    Use at least 8 characters and a password you don’t use
+                    elsewhere.
+                  </small>
+                )}
               </label>
-              <button type="submit">
-                {tab === "Create account" ? "Create buyer account" : "Sign in"}
+              {authError && (
+                <p className="account-error" role="alert">
+                  {authError}
+                </p>
+              )}
+              <button type="submit" disabled={pending}>
+                {creating ? "Create account" : "Sign in"}
               </button>
             </form>
-            {tab === "Sign in" && (
-              <button className="outline" onClick={() => go("Create account")}>
-                Create a buyer account
+            <div className="auth-actions">
+              <button
+                className="outline"
+                onClick={() => go(creating ? "Sign in" : "Create account")}
+              >
+                {creating ? "Back to sign in" : `Create a ${authRole} account`}
               </button>
-            )}
-            {tab === "Create account" && (
-              <button className="outline" onClick={() => go("Sign in")}>
-                Back to sign in
+              <button className="auth-back" onClick={account}>
+                Back to Account
               </button>
-            )}
+            </div>
           </section>
         )}
-        {tab === "Sell" && admin && (
+        {tab === "Buyer dashboard" && buyer && (
+          <section className="account-dashboard">
+            <h1>Buyer dashboard</h1>
+            <p>{user.email}</p>
+            <div className="account-actions">
+              <button onClick={() => setCartOpen(true)}>Cart</button>
+              <button className="outline" onClick={() => go("My Bids")}>
+                My Bids
+              </button>
+              <button className="outline" onClick={() => go("My wins")}>
+                Auction wins
+              </button>
+              <button className="outline" onClick={() => go("Orders")}>
+                Orders
+              </button>
+              <button
+                className="outline"
+                onClick={() => run("logout", {}, signed)}
+              >
+                Sign out
+              </button>
+            </div>
+          </section>
+        )}
+        {["Seller dashboard", "Listing editor"].includes(tab) && seller && (
           <div className="seller-studio">
-            <Editor
-              key={edit.id ?? "new"}
-              initial={edit}
-              run={run}
-              pending={pending}
-              done={() => {
-                setSellerRevision((n) => n + 1);
-                go();
-                say("Listing saved");
-              }}
-            />
-            <SellerInventory
-              load={loadSellerInventory}
-              revision={sellerRevision}
-              edit={(id) =>
-                run("edit", { id }, (data) => {
-                  open(data);
-                  window.scrollTo(0, 0);
-                })
-              }
-            />
+            <section className="account-dashboard">
+              <h1>Seller dashboard</h1>
+              <p>{user.email}</p>
+              {user.privateListings && (
+                <p>
+                  Use fictional items only. Your saved listings are private to
+                  your account.
+                </p>
+              )}
+              <div className="account-actions">
+                {tab === "Seller dashboard" ? (
+                  <button
+                    onClick={() => {
+                      open({});
+                      go("Listing editor");
+                    }}
+                  >
+                    New listing
+                  </button>
+                ) : (
+                  <button
+                    className="outline"
+                    onClick={() => go("Seller dashboard")}
+                  >
+                    Back to your listings
+                  </button>
+                )}
+                <button
+                  className="outline"
+                  onClick={() => run("logout", {}, signed)}
+                >
+                  Sign out
+                </button>
+              </div>
+            </section>
+            {tab === "Listing editor" ? (
+              <Editor
+                key={edit.id ?? "new"}
+                initial={edit}
+                run={run}
+                pending={pending}
+                privateListing={user.privateListings}
+                done={() => {
+                  open({});
+                  setSellerRevision((n) => n + 1);
+                  go("Seller dashboard");
+                  say("Listing saved");
+                }}
+              />
+            ) : (
+              <SellerInventory
+                load={loadSellerInventory}
+                revision={sellerRevision}
+                edit={(id) =>
+                  run("edit", { id }, (data) => {
+                    open(data);
+                    go("Listing editor");
+                  })
+                }
+              />
+            )}
           </div>
         )}
         {tab === "Listing" && r && (
@@ -1015,14 +1090,16 @@ export default function Home() {
                 </div>
               </div>
               {!user.email && (
-                <button onClick={account}>Sign in to participate</button>
+                <button onClick={() => startSignIn("buyer")}>
+                  Sign in to participate
+                </button>
               )}
-              {admin && (
+              {user.role === "admin" && (
                 <button
                   onClick={() =>
                     run("edit", { id }, (data) => {
                       open(data);
-                      go("Sell");
+                      go("Listing editor");
                     })
                   }
                 >
@@ -1170,7 +1247,7 @@ export default function Home() {
             open={(item) => go("Listing", item)}
           />
         )}
-        {["Orders", "My wins"].includes(tab) && (
+        {buyer && ["Orders", "My wins"].includes(tab) && (
           <section>
             <h2>{tab === "My wins" ? "Auction wins" : tab}</h2>
             {!orders.some((o) => tab === "Orders" || o.won) && (
@@ -1228,20 +1305,7 @@ export default function Home() {
           }}
         />
       )}
-      <RelayFooter
-        shop={shopPage}
-        open={go}
-        isSeller={admin}
-        seller={() => {
-          if (admin) {
-            open({});
-            go("Sell");
-          } else if (buyer) {
-            go();
-            say("Sign out of your buyer account before using Seller sign-in.");
-          } else go("Seller sign-in");
-        }}
-      />
+      <RelayFooter shop={shopPage} open={go} />
 
       {(isBrowse || tab === "Listing") && (
         <AskRelay

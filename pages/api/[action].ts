@@ -24,6 +24,7 @@ const integer = z.number().int().positive().max(2000000000);
 const credentials = z.strictObject({
   email: z.email().max(150).toLowerCase(),
   password: z.string().min(8).max(100),
+  role: z.enum(["buyer", "seller"]).default("buyer"),
 });
 const hosted = process.env.RELAY_HOSTED_DEMO === "yes";
 let authWindow = 0;
@@ -48,7 +49,7 @@ async function broadcast() {
   try {
     const { rows } =
       await pool.query(`select id,title,description,tags,specs,category,kind,price,stock,starts,ends,floor,step,outcome,version,
-(select max(amount_minor) from bids where auction_id=i.id) as high from items i order by id desc`);
+(select max(amount_minor) from bids where auction_id=i.id) as high from items i where not demo_private order by id desc`);
     const now = (await pool.query("select clock_timestamp() t")).rows[0].t;
     latest = { rows, now };
     const frame = "data: " + JSON.stringify({ rows, now }) + "\n\n";
@@ -100,7 +101,7 @@ export default async function handler(
     const b = req.body;
     const token = digest(req.cookies.session || "");
     if (a === "login" || a === "signup") {
-      const { email, password } = credentials.parse(b);
+      const { email, password, role } = credentials.parse(b);
       if (hosted && a === "signup" && !email.endsWith("@demo.test"))
         return res.status(400).json({
           error:
@@ -114,15 +115,47 @@ export default async function handler(
       }
       const raw = randomBytes(32).toString("hex");
       const actor = await tx(async (c: any) => {
-        const u = (
-          a === "signup"
-            ? await c.query(
-                "insert into users(email,password) values($1,$2) returning *",
-                [email, hash(password)],
-              )
-            : await c.query("select * from users where email=$1", [email])
-        ).rows[0];
-        requireState(u && matches(password, u.password), "Invalid credentials");
+        let u;
+        if (a === "signup") {
+          if (hosted) {
+            await c.query("select pg_advisory_xact_lock(183349)");
+            const { rows } = await c.query(
+              "select count(*)::int as total from users",
+            );
+            requireState(
+              rows[0].total < 500,
+              "The demo has reached its account limit",
+            );
+          }
+          u = (
+            await c.query(
+              "insert into users(email,password,role) values($1,$2,$3) returning id,role",
+              [email, hash(password), role],
+            )
+          ).rows[0];
+        } else {
+          u = (await c.query("select * from users where email=$1", [email]))
+            .rows[0];
+          requireState(
+            u && matches(password, u.password),
+            "Invalid credentials",
+          );
+          const accountRole = u.role === "admin" ? "seller" : u.role;
+          if (accountRole !== role)
+            throw Object.assign(
+              new Error(
+                `This is a ${accountRole} account. Sign in as a ${accountRole}.`,
+              ),
+              { status: 403 },
+            );
+        }
+        if (hosted) {
+          await c.query("select id from users where id=$1 for update", [u.id]);
+          await c.query(
+            "delete from sessions where uid=$1 and (expires<=now() or token in (select token from sessions where uid=$1 order by expires desc, token offset 9))",
+            [u.id],
+          );
+        }
         await c.query("insert into sessions(token,uid) values($1,$2)", [
           digest(raw),
           u.id,
@@ -136,7 +169,10 @@ export default async function handler(
           "; Path=/; HttpOnly; SameSite=Strict" +
           (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
       );
-      return res.json(actor);
+      return res.json({
+        ...actor,
+        privateListings: hosted && actor.role === "seller",
+      });
     }
     if (a === "logout") {
       await pool.query("delete from sessions where token=$1", [token]);
@@ -147,7 +183,7 @@ export default async function handler(
       return res.json(
         (
           await pool.query(
-            "select dense_rank() over(order by first_bid) alias,amount_minor,placed from (select min(id) over(partition by buyer) first_bid,amount_minor,placed from bids where auction_id=$1) history order by amount_minor desc limit 30",
+            "select dense_rank() over(order by first_bid) alias,amount_minor,placed from (select min(id) over(partition by buyer) first_bid,amount_minor,placed from bids where auction_id=$1 and exists(select 1 from items where id=$1 and not demo_private)) history order by amount_minor desc limit 30",
             [integer.parse(b.id)],
           )
         ).rows,
@@ -158,15 +194,19 @@ export default async function handler(
         [token],
       )
     ).rows[0];
-    if (a === "me") return res.json(u || {});
+    if (a === "me")
+      return res.json(
+        u ? { ...u, privateListings: hosted && u.role === "seller" } : {},
+      );
     if (!u) return res.status(401).json({ error: "Sign in first" });
     // Return only this seller's own inventory. Never enumerate other sellers' items here.
     if (a === "seller-inventory") {
-      if (u.role !== "admin")
+      if (u.role !== "admin" && u.role !== "seller")
         return res.status(403).json({ error: "Seller only" });
       const { rows } = await pool.query(
         `select id,title,category,kind,stock,
-          case when outcome is not null then outcome
+          case when demo_private then 'Private demo listing'
+            when outcome is not null then outcome
             when stock=0 then 'Out of stock'
             when kind='fixed' then stock::text || ' in stock'
             when starts>now() then 'Scheduled'
@@ -180,9 +220,10 @@ export default async function handler(
     }
     // seller routes
     if (a === "save" || a === "draft" || a === "edit") {
-      if (u.role !== "admin")
+      if (u.role !== "admin" && u.role !== "seller")
         return res.status(403).json({ error: "Seller only" });
-      if (a === "save") return res.json(await save(b, u.id));
+      if (a === "save")
+        return res.json(await save(b, u.id, hosted && u.role === "seller"));
       if (a === "edit") {
         const { rows } = await pool.query(
           "select * from items where owner=$1 and id=$2",
@@ -192,6 +233,10 @@ export default async function handler(
           return res.status(404).json({ error: "Listing not found" });
         return res.json(rows[0]);
       }
+      if (hosted && u.role === "seller")
+        return res
+          .status(403)
+          .json({ error: "Enter your fictional listing details manually." });
       const notes = z.string().min(4).max(1200).parse(b.notes);
       try {
         return res.json(await evidence(notes));
@@ -210,7 +255,7 @@ export default async function handler(
       const question = z.string().trim().min(1).max(150).parse(b.question);
       const item = (
         await pool.query(
-          "select id,title,category,kind,stock,specs,description,version, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1",
+          "select id,title,category,kind,stock,specs,description,version, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1 and not demo_private",
           [integer.parse(b.id)],
         )
       ).rows[0];
@@ -218,7 +263,7 @@ export default async function handler(
       try {
         if (alternativeRequest(question)) {
           const { rows } = await pool.query(
-            "select id,title,category,kind,price,stock,outcome,specs from items where category=$1 and kind='fixed' and stock>0 and outcome is null",
+            "select id,title,category,kind,price,stock,outcome,specs from items where not demo_private and category=$1 and kind='fixed' and stock>0 and outcome is null",
             [item.category],
           );
           return res.json(alternatives(question, item, rows));
@@ -237,7 +282,7 @@ export default async function handler(
             ([, value]) => value.family === selected.family,
           );
           const { rows } = await pool.query(
-            "select title,stock,outcome,specs from items where title=any($1::text[]) and category=$2 and kind='fixed'",
+            "select title,stock,outcome,specs from items where not demo_private and title=any($1::text[]) and category=$2 and kind='fixed'",
             [family.map(([title]) => title), item.category],
           );
           item.variants = family.flatMap(([title, variant]) => {
@@ -361,7 +406,8 @@ export default async function handler(
         for (const line of cart.sort((x, y) => x.id - y.id)) {
           const { item, started, expired, high } = await lock(c, line.id);
           requireState(
-            item.version === line.version &&
+            !item.demo_private &&
+              item.version === line.version &&
               item.price === line.price &&
               item.owner !== u.id &&
               (item.kind === "fixed" ||

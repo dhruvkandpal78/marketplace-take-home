@@ -5,7 +5,7 @@ export NEXT_TELEMETRY_DISABLED=1
 mode=${1:-demo}
 case "$mode" in
 demo) db=market_demo; data="$PWD/.local/demo"; export DEMO=yes ;;
-test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details) db=market_test; data=$(mktemp -d) ;;
+test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details|accounts) db=market_test; data=$(mktemp -d) ;;
 *) exit 2 ;;
 esac
 bin=node_modules/@embedded-postgres/linux-x64/native/bin
@@ -41,6 +41,15 @@ if(!(await c.query('select 1 from pg_database where datname=$1',[db])).rowCount)
 await c.end()
 JS
 node seed.mjs
+if [[ "$mode" == accounts ]]; then
+ node --input-type=module <<'JS'
+import { pool } from './lib/db.mjs'
+await pool.query("alter table users drop constraint users_role_check; alter table users add constraint users_role_check check(role in ('admin','buyer'))")
+await pool.end()
+JS
+ node seed.mjs
+ export RELAY_HOSTED_DEMO=yes
+fi
 node worker.mjs &
 worker=$!
 node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
@@ -59,8 +68,9 @@ case "$mode" in
  test) node test.mjs ;;
  mobile) node mobile.mjs ;;
  storefront) node storefront-test.mjs ;;
+ accounts) node seller-navigation-test.mjs ;;
  ask-motion) node ask-motion-test.mjs ;;
- retail-details) node seller-navigation-test.mjs && node retail-details-test.mjs ;;
+ retail-details) node retail-details-test.mjs ;;
  ai) node ai-test.mjs ;;
  campaign) node campaign-test.mjs ;;
  shots) node screens.mjs ;;

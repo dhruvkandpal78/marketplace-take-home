@@ -40,13 +40,24 @@ const src = (p, s) =>
   p.getByRole("textbox", { name: "Quick product search" }).fill(s);
 async function login(p, name) {
   await button(p, "Account").click();
+  await p
+    .getByRole("button", {
+      name: name === "studio" ? "Sign in as a seller" : "Sign in as a buyer",
+      exact: true,
+    })
+    .click();
   await p.locator("[name=email]").fill(name + "@demo.test");
   await p.locator("[name=password]").fill("counterpoint");
   await p
     .locator("form button[type=submit]")
     .filter({ hasText: "Sign in" })
     .click();
-  await p.getByText(name + " · Sign out").waitFor();
+  await p
+    .getByRole("heading", {
+      name: name === "studio" ? "Seller dashboard" : "Buyer dashboard",
+      exact: true,
+    })
+    .waitFor();
 }
 await Promise.all([
   login(maya, "maya"),
@@ -344,8 +355,8 @@ try {
   );
   await wait(6200);
   await button(maya, "Minimize").click();
-  await shop.getByRole("link", { name: "Sell on Relay" }).click();
-  await heading(shop, /ready to publish/).waitFor();
+  await shop.goto(new URL("/sell", url).href);
+  await heading(shop, "Sell on Relay").waitFor();
   await tag(
     shop,
     "06 / SELL ON RELAY",
@@ -353,7 +364,7 @@ try {
     "Buyers can browse; only a seller account can publish listings.",
   );
   await wait(5250);
-  await button(studio, "Sell").click();
+  await button(studio, "New listing").click();
   await tag(
     studio,
     "06 / SELLER WORKSPACE",
@@ -393,7 +404,6 @@ try {
   await wait(4800);
   await button(studio, "Save listing").click();
   await studio.getByText("Listing saved", { exact: true }).waitFor();
-  await button(studio, "Sell").click();
   await to(studio, ".seller-stock", 110, 1200);
   await studio
     .getByRole("button", { name: /Edit Relay Demo USB-C desk charger/ })
@@ -465,7 +475,7 @@ try {
   await wait(5200);
   await shop
     .getByRole("banner")
-    .getByRole("button", { name: "Market", exact: true })
+    .getByRole("button", { name: "Relay", exact: true })
     .click();
   await tag(
     shop,
@@ -529,6 +539,7 @@ try {
     .filter({ hasText: /^sold$/i })
     .waitFor({ timeout: 175000 });
   await wait(5500);
+  await button(leo, "Account").click();
   await button(leo, "My Bids").click();
   await button(leo, "Wins").click();
   await tag(

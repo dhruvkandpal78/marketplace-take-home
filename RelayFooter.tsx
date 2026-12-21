@@ -36,13 +36,9 @@ function ServiceIcon({ icon }: { icon: string }) {
 export default function RelayFooter({
   shop,
   open,
-  seller,
-  isSeller,
 }: {
   shop: (tab: string) => void;
   open: (tab: string) => void;
-  seller: () => void;
-  isSeller: boolean;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   return (
@@ -129,9 +125,6 @@ export default function RelayFooter({
           <div>
             <b>Company</b>
             <button onClick={() => open("Company")}>About Relay</button>
-            <button onClick={seller}>
-              {isSeller ? "Seller workspace" : "Seller sign-in"}
-            </button>
           </div>
           <div>
             <b>Support</b>

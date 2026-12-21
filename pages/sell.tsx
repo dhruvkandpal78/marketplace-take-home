@@ -28,7 +28,7 @@ export default function SellerLanding() {
               Sign in as a seller <span aria-hidden="true">→</span>
             </a>
             <p className="seller-caption">
-              Use an existing seller account. Public sign-up is for buyers only.
+              Sign in or create a seller account.
             </p>
           </div>
           <div className="seller-checklist" aria-labelledby="seller-flow-title">

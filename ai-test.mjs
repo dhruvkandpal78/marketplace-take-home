@@ -20,6 +20,7 @@ async function post(path, input, cookie = "") {
 async function authenticate(name) {
   const { res } = await post("login", {
     email: name + "@demo.test",
+    role: name === "studio" ? "seller" : "buyer",
     password: "counterpoint",
   });
   assert.equal(res.status, 200);

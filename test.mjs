@@ -28,6 +28,7 @@ const [a, b, s] = await Promise.all(
   ["maya", "leo", "studio"].map(async (name) => {
     const r = await post("", "login", {
       email: name + "@demo.test",
+      role: name === "studio" ? "seller" : "buyer",
       password: "counterpoint",
     });
     assert.equal(r.status, 200);
@@ -225,6 +226,7 @@ const shadow = await pool.query(
 );
 const shadowAuth = await post("", "login", {
   email: shadowEmail,
+  role: "seller",
   password: "counterpoint",
 });
 assert.equal(shadowAuth.status, 200);
