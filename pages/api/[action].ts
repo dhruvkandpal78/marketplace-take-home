@@ -7,6 +7,7 @@ import {
 } from "../../lib/shop-evidence.mjs";
 import { publish, save } from "../../lib/editor";
 import { evidence, check } from "../../lib/ai";
+import { SellerNotesError } from "../../lib/seller-draft.mjs";
 import { hasComparison } from "../../lib/buyer-grounding.mjs";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
@@ -251,13 +252,15 @@ export default async function handler(
           return res.status(404).json({ error: "Listing not found" });
         return res.json(rows[0]);
       }
-      const notes = z.string().min(4).max(1200).parse(b.notes);
+      const notes = z.string().max(1200).parse(b.notes);
       const category = z.enum(categories).default("Power").parse(b.category);
       try {
         return res.json(await evidence(notes, category));
-      } catch {
+      } catch (failure) {
+        if (failure instanceof SellerNotesError)
+          return res.status(422).json({ error: failure.message });
         return res.status(503).json({
-          error: "Draft suggestion unavailable. You can fill in the listing manually.",
+          error: "Drafting is temporarily unavailable. Try again or keep editing manually.",
         });
       }
     }

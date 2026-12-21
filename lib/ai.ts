@@ -1,5 +1,6 @@
 import categories from "./categories.json";
 import {
+  SellerNotesError,
   sellerCategories,
   sellerSource,
   verifySellerDraft,
@@ -135,7 +136,9 @@ const draft = (allowed: string[], lines: number[]) =>
 export async function evidence(notes: string, category: string) {
   const source = sellerSource(notes);
   if (source.length < 2)
-    throw Error("Add at least two factual product bullets");
+    throw new SellerNotesError(
+      "Enter an item name and at least one factual detail on separate lines, such as a connector, size, or material.",
+    );
   const allowed = sellerCategories(source, categories);
   if (process.env.RELAY_HOSTED_DEMO === "yes") {
     const [title, ...details] = source;

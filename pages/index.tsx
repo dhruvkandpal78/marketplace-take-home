@@ -264,14 +264,14 @@ export default function Home() {
       active = false;
     };
   }, [id, r?.version]);
-  async function run(route, data, done) {
+  async function run(route, data, done, onError = say) {
     if (pending) return;
     wait(true);
     say("");
     try {
       await done(await api(route, data));
     } catch (e: any) {
-      say(e.message);
+      onError(e.message);
     } finally {
       wait(false);
     }

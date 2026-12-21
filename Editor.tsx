@@ -30,9 +30,13 @@ export default function Editor({
   const [notes, write] = useState("");
   const [invalidSpecs, setInvalidSpecs] = useState(false);
   const [refs, show] = useState<any>(null);
-  const [used, setUsed] = useState(false);
+  const [used, setUsed] = useState<any>(null);
+  const [draftError, setDraftError] = useState<{ notes: string; message: string } | null>(null);
   const [approved, approve] = useState("");
   const current = JSON.stringify([notes, f, specs]);
+  const replacedFields = refs && Object.keys(refs.values).filter(
+    (key) => f[key] && f[key] !== refs.values[key],
+  );
   const change = (key, value) => set({ ...f, [key]: value });
   return (
     <section aria-busy={pending}>
@@ -49,27 +53,33 @@ export default function Editor({
           onChange={(e) => {
             write(e.target.value);
             show(null);
+            setDraftError(null);
           }}
         />
       </label>
       <button
-        disabled={pending || notes.trim().length < 4}
+        disabled={pending || !notes.trim()}
         onClick={() => {
           show(null);
-          run("draft", { notes, category: f.category }, (r) => {
-            show({ ...r, notes });
-          });
+          setDraftError(null);
+          run(
+            "draft",
+            { notes, category: f.category },
+            (r) => show({ ...r, notes }),
+            (message) => setDraftError({ notes, message }),
+          );
         }}
       >
         Draft listing
       </button>
+      {draftError?.notes === notes && <p role="status">{draftError.message}</p>}
       {refs && refs.notes === notes && (
         <aside>
           {refs.model} · source notes
           {refs.refs.map((x) => (
             <div key={x.key + ":" + x.line}>
               L{x.line} · {x.quote}
-              {used && f[x.key] !== refs.values[x.key]
+              {used === refs && f[x.key] !== refs.values[x.key]
                 ? " (edited, recheck manually)"
                 : ""}
             </div>
@@ -80,14 +90,19 @@ export default function Editor({
           <p>
             {refs.values.category} · {refs.values.tags}
           </p>
+          {replacedFields.length > 0 && (
+            <p id="draft-replacement">This replaces your current {replacedFields.join(", ")}.</p>
+          )}
           <button
+            disabled={pending}
+            aria-describedby={replacedFields.length ? "draft-replacement" : undefined}
             onClick={() => {
-              set({ ...f, ...refs.values });
-              setUsed(true);
+              set((fields) => ({ ...fields, ...refs.values }));
+              setUsed(refs);
               approve("");
             }}
           >
-            Use editable suggestion
+            {replacedFields.length ? "Replace fields with suggestion" : "Use editable suggestion"}
           </button>
         </aside>
       )}

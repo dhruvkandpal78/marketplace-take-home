@@ -93,6 +93,7 @@ try {
   const page = await browser.newPage();
   const button = (name) => page.getByRole("button", { name, exact: true });
   const title = page.getByLabel("title", { exact: true });
+  const description = page.getByLabel("description", { exact: true });
   const editorNotes = page.getByLabel(/Draft from product notes/);
   const writes = [];
   page.on("request", (req) => {
@@ -107,6 +108,23 @@ try {
   await page.getByLabel("Password").fill(password);
   await button("Create account").click();
   await button("New listing").click();
+  const manualTitle = "My fictional charger";
+  const manualDescription = "My description";
+  const tooFew = "Compact USB-C desk charger\nLifetime warranty";
+  await title.fill(manualTitle);
+  await description.fill(manualDescription);
+  await editorNotes.fill(tooFew);
+  const rejection = page.waitForResponse((res) => res.url().endsWith("/api/draft"));
+  await button("Draft listing").click();
+  const invalid = await rejection;
+  assert.equal(invalid.status(), 422);
+  const invalidBody = await invalid.json();
+  assert.equal(invalidBody.model, undefined);
+  await page.getByText(/Enter an item name and at least one factual detail/).waitFor();
+  assert.equal(await editorNotes.inputValue(), tooFew);
+  assert.equal(await title.inputValue(), manualTitle);
+  assert.equal(await description.inputValue(), manualDescription);
+
   await editorNotes.fill(notes);
   const draft = page.waitForResponse((res) => res.url().endsWith("/api/draft"));
   await button("Draft listing").click();
@@ -123,13 +141,18 @@ try {
   for (const { line, quote } of suggestion.refs)
     assert.equal(quote, notes.split("\n")[line - 1]);
   await page.getByText(/all-MiniLM-L6-v2 · source notes/).waitFor();
-  assert.equal(await title.inputValue(), "");
-  await button("Use editable suggestion").click();
+  assert.equal(await editorNotes.inputValue(), notes);
+  assert.equal(await title.inputValue(), manualTitle);
+  assert.equal(await description.inputValue(), manualDescription);
+  const replace = button("Replace fields with suggestion");
+  assert.equal(await replace.getAttribute("aria-describedby"), "draft-replacement");
+  await page.getByText("This replaces your current title, description.", { exact: true }).waitFor();
+  await replace.click();
   assert.equal(await title.inputValue(), suggestion.values.title);
   await title.fill("Edited fictional charger");
   assert.equal(await button("Save private draft").isDisabled(), true);
   assert.deepEqual(writes, []);
-  console.log("PASS real MiniLM ranking, exact evidence, editable seller review");
+  console.log("PASS actionable note validation, real MiniLM evidence, and explicit field replacement");
 
   const session = (await page.context().cookies()).find(({ name }) => name === "session");
   const seller = "session=" + session.value;
@@ -157,8 +180,11 @@ try {
     const body = await unavailable.json();
     assert.equal(body.model, undefined);
     await page.getByText(body.error, { exact: true }).waitFor();
-    assert.equal(await button("Use editable suggestion").count(), 0);
+    assert.match(body.error, /temporarily unavailable.*editing manually/);
+    assert.equal(await button("Replace fields with suggestion").count(), 0);
+    assert.equal(await editorNotes.inputValue(), notes);
     assert.equal(await title.inputValue(), "Edited fictional charger");
+    assert.equal(await description.inputValue(), suggestion.values.description);
     await title.fill("Manual fictional charger");
     await page.getByLabel("I reviewed the final fields and verified the product claims.").check();
     await button("Save private draft").click();
