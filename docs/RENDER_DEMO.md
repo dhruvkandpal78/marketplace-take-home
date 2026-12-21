@@ -35,3 +35,7 @@ The owner can edit a published listing with its current version while it has no 
 To verify seller drafting locally, build with `RELAY_HOSTED_DEMO=yes npm run build` and run `bash local.sh seller-draft` with Chromium installed. The test uses a disposable database and synthetic notes.
 
 Live smoke on release `bdf21adfef178bdc35d43b769f28c8af0edc1ac6` returned a MiniLM-labeled draft in 3.99 seconds on the first API request using the three-line charger fixture. The result included both exact detail quotes and no saved listing. The follow-up candidate distinguishes insufficient usable facts from temporary inference unavailability and identifies existing fields before the seller replaces them.
+
+Live smoke on release `6d0de155a1861356b634cb92b377cd9661dbe635` passed health checks. Sparse notes returned actionable HTTP 422 guidance. The charger fixture returned MiniLM and exact quotes in 5.71 seconds, and seller inventory stayed empty.
+
+The wattage follow-up accepts equivalent W and kW values while keeping each original quote. Different wattages can coexist when each is on its own line with a clear role, such as `Input: 90 W` and `Rated output: 65 W`. Conflicting values for one role or ambiguous mixed ratings require the seller to clarify their notes.

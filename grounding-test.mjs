@@ -39,16 +39,43 @@ test("seller draft is assembled from cited fixture facts only", () => {
   );
 });
 
-test("seller draft rejects contradictory ratings before presenting the result", () => {
-  const notes = sellerSource("charger\n65 W output\n30 W output");
-  assert.throws(
-    () =>
-      verifySellerDraft(
-        { titleLine: 1, details: [2, 3], tags: [2], category: "Power" },
+test("seller draft preserves equivalent ratings and separately labeled input and output", () => {
+  const lines = [
+    "charger",
+    "Rated output: 65.0 W",
+    "0.065 kilowatts output",
+    "Input power: 90 watts",
+  ];
+  const result = verifySellerDraft(
+    { titleLine: 1, details: [2, 3, 4], tags: [2], category: "Power" },
+    sellerSource(lines.join("\n")),
+  );
+  assert.deepEqual(result.refs.map(({ quote }) => quote), lines);
+  assert.equal(
+    result.values.description,
+    "Charger. Rated output: 65.0 W. 0.065 kilowatts output. Input power: 90 watts.",
+  );
+});
+
+test("seller draft rejects contradictory or ambiguous ratings before presenting the result", () => {
+  for (const lines of [
+    ["65 W output", "30 W output"],
+    ["0.0651 kW output", "65 W output"],
+    ["Input: 90 W", "Input: 120 W"],
+    ["65 W output", "90 watts"],
+    ["65 W output", "Input: 90 W / 120 W"],
+    ["Input: 1,000 W", "65 W output"],
+  ]) {
+    const notes = sellerSource(["charger", ...lines].join("\n"));
+    assert.throws(
+      () => verifySellerDraft(
+        { titleLine: 1, details: [2], tags: [2], category: "Power" },
         notes,
       ),
-    /confirm the listing wattage/i,
-  );
+      /confirm the listing wattage/i,
+      lines.join(" / "),
+    );
+  }
 });
 
 test("buyer reply cannot present unrelated or nonexistent citation IDs", () => {

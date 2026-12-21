@@ -12,6 +12,8 @@ const notes = [
   "Matte black finish",
   "USB-C port",
   "65 W output",
+  "Rated output: 0.065 kW",
+  "Input: 90 W",
   "Lifetime warranty",
 ].join("\n");
 
@@ -137,7 +139,10 @@ try {
   assert.match(suggestion.values.description, /USB-C port.*Matte black finish/);
   assert.match(suggestion.values.description, /65 W output/);
   assert.doesNotMatch(suggestion.values.description, /warranty/i);
-  assert.equal(suggestion.refs.length, 4);
+  assert.equal(suggestion.refs.length, 6);
+  assert.equal(suggestion.verdict, undefined);
+  assert.ok(suggestion.refs.some(({ quote }) => quote === "Rated output: 0.065 kW"));
+  assert.ok(suggestion.refs.some(({ quote }) => quote === "Input: 90 W"));
   for (const { line, quote } of suggestion.refs)
     assert.equal(quote, notes.split("\n")[line - 1]);
   await page.getByText(/all-MiniLM-L6-v2 · source notes/).waitFor();
