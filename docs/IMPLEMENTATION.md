@@ -13,7 +13,7 @@ flowchart LR
  N -->|Bounded structured inference| L[Local Ollama / compatible endpoint]
 ```
 
-Next.js owns the page and API; the separate worker closes auctions even when every browser is gone. We use PostgreSQL row locks rather than browser state or a process lock so multiple requests and the worker make decisions against the same committed inventory. SSE is one-way and the browser submits ordinary HTTP mutations, so WebSockets are unnecessary here. One shared snapshot read, not one query per viewer, drives updates. Its full snapshots are a simplicity trade-off for this small seeded catalogue.
+Next.js owns the page and API so this small app has one TypeScript build instead of separate React and API deployments. This trades independent frontend/backend scaling for a simpler reviewer setup. The separate worker closes auctions even when every browser is gone. We use PostgreSQL row locks rather than browser state or a process lock so multiple requests and the worker make decisions against the same committed inventory. SQLite could serialize writes, but item-scoped PostgreSQL locks better represent two concurrent bidders while allowing unrelated items to continue. SSE is one-way and the browser submits ordinary HTTP mutations, so WebSockets are unnecessary here. One shared snapshot read, not one query per viewer, drives updates. Its full snapshots are a simplicity trade-off for this small seeded catalogue.
 
 ## Schema and invariants
 
@@ -47,11 +47,11 @@ erDiagram
 
 | Feature | The model does | Code verifies |
 | --- | --- | --- |
-| Seller draft from rough notes | Selects the title fact, description facts, category and tags | Returned JSON matches the schema; factual phrases are selected from the supplied lines and shown with evidence; seller reviews the editable fields before publishing |
+| Seller draft from rough notes | Selects source IDs for the title, ordered description and tags, plus the category | Returned JSON matches the schema; verified source IDs become exact, editable source text and quotes; seller reviews the editable fields before publishing |
 | Buyer product Q&A | Selects relevant facts from the current listing’s descriptions and specs for ordinary questions | Listing version, evidence IDs, exact text, typed wattage and supported connector comparisons; ambiguous or absent evidence remains unknown |
 
 Qwen2.5 1.5B was selected as a compact local model, not a claim that it outperforms hosted models. The API switches between the Ollama and compatible provider via environment configuration. Results are bounded and validated. If the service is unavailable, commerce and manual editing continue. There is no cross-catalogue vector search; exact structured lookup plus small per-product evidence fits the task. Product photos never establish technical claims. Supported wattage and connector comparisons run deterministically and need not call the model.
 
 ## Scope
 
-The app does not charge, contact, or ship to anyone. No proxy bidding, external-model benchmark, shipping or real seller signup. The local example administrator is for an isolated synthetic database only and must not be enabled with those credentials in a public deployment. Docker Compose is provided; check the verification notes before calling a setup path tested. A first install may need package, container, and model downloads; preloaded native inference does not need a cloud model API.
+The app does not charge, contact, or ship to anyone. No proxy bidding, external-model benchmark, shipping or real seller signup. The local example administrator is for an isolated synthetic database only and must not be enabled with those credentials in a public deployment. Docker Compose is provided; check the verification notes before calling a setup path tested. A first install needs required packages and can also require container and model downloads; preloaded native inference does not need a cloud model API.

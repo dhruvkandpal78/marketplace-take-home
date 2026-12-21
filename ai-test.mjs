@@ -55,6 +55,11 @@ for (const [question, want] of [
     question,
   });
   assert.equal(answer.verdict, want);
+  assert.equal(
+    answer.model,
+    undefined,
+    "Typed comparison must not claim model inference",
+  );
 }
 const baseFields = {
   title: "Evidence fixture",
@@ -82,6 +87,7 @@ const fact = await response(buyer, "check", {
   version: 1,
   question: "Can I remove the cord?",
 });
+assert.ok(fact.model, "The natural-language case must use a real model");
 assert.ok(
   fact.evidence.some(
     (x) =>

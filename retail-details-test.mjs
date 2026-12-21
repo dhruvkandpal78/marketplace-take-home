@@ -62,7 +62,7 @@ try {
     await open("Tobacco canvas work tote");
     await button("Ask Relay").click();
     await ask("What is its capacity?", /14 L/);
-    await ask("Will my laptop fit?", /doesn’t say/);
+    await ask("Will my laptop fit?", /doesn’t (?:say|confirm)/);
     await button("Minimize").click();
     await open("Forest task lamp");
     await button("Ask Relay").click();

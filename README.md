@@ -2,6 +2,8 @@
 
 A local Next.js and PostgreSQL marketplace with live auctions, fixed listings, Buy Now, mock payments and two optional local inference tools. AI-assisted implementation for Dhruv Kandpal’s assessment. The candidate should review and be ready to explain the decisions below. No real payments, shipping or email. The [public Render demo](https://relay-marketplace-demo.onrender.com/) is browseable without a site password; the hosted build does not run local AI. Follow the local setup below to exercise both AI features.
 
+[Reviewer checklist](docs/SUBMISSION.md) · [Implemented architecture](docs/IMPLEMENTATION.md) · [Artwork provenance](docs/ARTWORK.md)
+
 ## Start here
 
 From a clean clone on **non-root Linux x64 with Node 24, npm, Bash and curl**, use the rehearsed production path. Keep ports 3000 and 5668 free.
@@ -72,7 +74,7 @@ USB-C port
 matte black finish
 ```
 
-The server validates model-selected evidence, checks the canonical category and returns quotes. Enter one factual detail per line. Unsupported marketing or warranty claims do not get created by inference. Use the editable suggestion, review the final fields, and set sale terms before saving. Enter typed specs separately, for example `{"connector":"USB-C","watts":65}`.
+The model orders the source facts and selects the title, category and tags. The server verifies source IDs and assembles the returned text from those exact lines; the seller gets an editable draft with quotes. Enter one factual detail per line. Unsupported marketing or warranty claims do not get created by inference. Use the editable suggestion, review the final fields, and set sale terms before saving. Enter typed specs separately, for example `{"connector":"USB-C","watts":65}`.
 
 **Buyer Product Q&A** uses the current listing’s specs and seller description. Qwen selects the supporting claim for ordinary questions; code checks the listing version and returns the source text. Supported numerical or connector comparisons use deterministic logic, not the model. Ordinary questions may return a quoted seller fact instead of a compatibility verdict. On a fresh seed, ask “Can I remove the cord?” on **Loop headphones Max** for a cited local-model answer. On **Arc charger Air**, try 45 W, 90 W and Bluetooth to compare the deterministic verdicts and missing information. The explanation is built from verified values. The supported grammar covers minimum watts and selected connector names. Ambiguous requests and missing evidence return Unknown. No embeddings are needed for a tiny single-product dictionary. The small local model trades language flexibility for low resource use.
 

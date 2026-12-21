@@ -374,7 +374,7 @@ try {
     studio,
     "06 / SELLER AI",
     "Rough product notes become an editable listing",
-    "The model proposes a title, category, tags and description. Each factual sentence links back to the supplied notes.",
+    "The model orders the supplied facts and picks a title, category and tags. Each displayed sentence comes from a cited source note.",
   );
   await wait(8500);
   await button(studio, "Use editable suggestion").click();
@@ -452,7 +452,10 @@ try {
   );
   await wait(6500);
   await shop.goto(url);
-  await button(shop, "Deals").click();
+  await shop
+    .getByRole("banner")
+    .getByRole("button", { name: "Deals", exact: true })
+    .click();
   await tag(
     shop,
     "10 / DEALS",
@@ -460,7 +463,10 @@ try {
     "Shoppers can jump from the shared header straight to a filtered catalogue.",
   );
   await wait(5200);
-  await button(shop, "Market").click();
+  await shop
+    .getByRole("banner")
+    .getByRole("button", { name: "Market", exact: true })
+    .click();
   await tag(
     shop,
     "10 / SHOPPING EXPERIENCE",
@@ -489,6 +495,29 @@ try {
     );
     await wait(6500);
   }
+  await shop.goto(url);
+  await product(shop, "Canvas utility overshirt");
+  await tag(
+    shop,
+    "11 / PRODUCT ART",
+    "Cloth, canvas and powder-coated steel",
+    "Original synthetic renders show the specific demo item and its alternate angle.",
+  );
+  await wait(4500);
+  await button(shop, "Show alternate angle").click();
+  await wait(5100);
+  await product(shop, "Clay canvas low-tops");
+  await wait(3400);
+  await shop
+    .locator(".color-variants")
+    .getByRole("button", { name: /Navy/ })
+    .click();
+  await heading(shop, "Navy canvas low-tops").waitFor();
+  await button(shop, "Show alternate angle").click();
+  await wait(4800);
+  await product(shop, "Forest task lamp");
+  await wait(4600);
+  await at(296);
   await tag(
     leo,
     "09 / AUCTION RESULT",
