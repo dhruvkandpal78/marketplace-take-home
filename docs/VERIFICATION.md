@@ -1,6 +1,6 @@
 # Assessment verification notes
 
-Checked on a clean Linux x64 workspace with Node 24 and PostgreSQL 17.5, using only synthetic fixtures. Browser tests use Chromium. Inference uses locally stored Qwen2.5 1.5B weights. Test numbers below describe this demo run, not production capacity.
+Checked on a clean Linux x64 workspace with Node 24 and PostgreSQL 17.5, using only synthetic fixtures. Browser tests use Chromium. Native inference used local Qwen2.5 1.5B weights. Hosted-mode replays used the pinned MiniLM assets. The runs below describe the demo and its fixtures.
 
 | Check | Observed |
 | --- | --- |
@@ -14,7 +14,7 @@ Checked on a clean Linux x64 workspace with Node 24 and PostgreSQL 17.5, using o
 | Buyer evidence | The model returned a real cited listing fact for “Can I remove the cord?”; unsupported questions remained unknown. Typed compatibility checked 45 W against 65 W and did not claim to use the model. |
 | Seller evidence | Local Qwen selected a category, title fact, ordered factual notes and tags from rough bullets; the API returned source quotes. The UI required review before saving. |
 
-For reproducible commands, use the [README](../README.md). The recorded walkthrough is shared separately. Local model timings are single application-observed requests and depend on CPU load and model warmup; no hosted comparison was run.
+For reproducible commands, use the [README](../README.md). The recorded walkthrough is shared separately. The native timing samples are single application-observed requests. There was no controlled comparison with the hosted model.
 
 ### Local model sample
 
@@ -57,3 +57,29 @@ The production build, six grounding tests, and the `test`, `accounts`, `ask-host
 Chromium verified that a saved draft stayed private, that the publication control described public visibility and required saved fields, and that an already-open anonymous tab found the listing after publication. A separate buyer signed in, opened the published product, and confirmed a simulated order. Account checks also passed at 320 and 390 px.
 
 Role and ownership checks rejected guests, buyers, and other sellers. A pre-existing private draft stayed private across startup. A private expired auction remained unsettled. Concurrent publication requests produced one success and one conflict. A fresh anonymous snapshot, Ask Relay, and checkout respected the published version, and drafts and published listings both counted toward the hosted quota. The hosted-mode buyer suite exercised the actual pinned MiniLM model and its fallback.
+
+### Seller drafting
+
+After installing dependencies and stopping any local demo, use a disposable Linux fixture with Chromium. The build prepares and verifies the pinned model assets.
+
+```sh
+node --test grounding-test.mjs
+RELAY_HOSTED_DEMO=yes npm run build
+bash local.sh seller-draft
+```
+
+The hosted-mode Chromium suite used fictional notes and accounts at a 375 px viewport. It exercised the real MiniLM label and exact quotes, keyboard field selection, one-step undo preserving later edits, validation errors, and private manual save with model assets absent. A 4.2-second worker pause checked delayed cold inference. A local repeat within the seller window returned HTTP 429 with `Retry-After`, kept the editor editable, and allowed normal MiniLM inference after reset. Concurrent Ask Relay requests continued to return the correct listing evidence.
+
+The hosted-mode quality replay for `e281e2b` used six fictional note sets across audio, apparel, home, power and an unclassified item. Five returned exact MiniLM source quotes and the sparse case returned HTTP 422. Category and tags metadata appeared only as omitted line numbers. Seller inventories stayed empty. Buyer checks passed for the exact public-only local cable quote, deterministic wattage and an unsupported detail.
+
+| Verified live release | Seller result |
+| --- | --- |
+| `bdf21adfef178bdc35d43b769f28c8af0edc1ac6` | First API request for the three-line charger fixture returned MiniLM and both exact detail quotes in 3.99 s. |
+| `6d0de155a1861356b634cb92b377cd9661dbe635` | Health passed. Sparse notes returned actionable 422 guidance. The charger fixture returned MiniLM and exact quotes in 5.71 s. |
+| `5e43ab18401dabb30880cb327c99eeb6bc33c032` | Equivalent 65 W and 0.065 kW outputs and a separately labeled input were accepted with exact quotes. Conflicting output returned 422. |
+| `a60750ac9df84fedf138b346e2c1ac96f815b9a4` | An invalid name returned 422. A valid MiniLM draft reported omitted line 4 without echoing its marketing text. |
+| `5572076412a55d9d2111d1f1828432d0f149980c` | In Chromium, the entered title stayed unchecked. Applying only the suggested description preserved the title. |
+| `29a15780dc74f7df9ed46c2913ad9b77d4b2c088` | In Chromium, undo cleared the applied description and preserved a later manual title. |
+| `9d15ee0bb3f99e04dfa99f200c7c2696f575ef11` | A normal draft and a repeat outside the five-second window both returned MiniLM. The 429 behavior was verified locally. |
+
+These live seller checks saved no listings. Reported times are individual observed API responses. They do not include a controlled Render performance comparison.

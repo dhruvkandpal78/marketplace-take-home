@@ -1,6 +1,6 @@
 # Relay implementation guide
 
-This guide describes the code, not the original proposed design. Relay is a synthetic assessment demo, not a production marketplace. The public Render deployment may be behind the local submission build; it does not run local inference.
+This guide describes the synthetic assessment demo. See the Render runbook and verification notes for the exact releases checked live.
 
 ## From browser to database
 
@@ -10,7 +10,8 @@ flowchart LR
  N -->|One shared snapshot feed per process| B
  N -->|Transactions and exact product evidence| P[(PostgreSQL)]
  W[Settlement worker] -->|Due index and item row lock| P
- N -->|Bounded structured inference| L[Local Ollama / compatible endpoint]
+ N -->|Hosted evidence ranking| M[On-instance MiniLM CPU worker]
+ N -->|Optional native inference| L[Local Ollama / compatible endpoint]
 ```
 
 Next.js owns the page and API so this small app has one TypeScript build instead of separate React and API deployments. This trades independent frontend/backend scaling for a simpler reviewer setup. The separate worker closes auctions even when every browser is gone. We use PostgreSQL row locks rather than browser state or a process lock so multiple requests and the worker make decisions against the same committed inventory. SQLite could serialize writes, but item-scoped PostgreSQL locks better represent two concurrent bidders while allowing unrelated items to continue. SSE is one-way and the browser submits ordinary HTTP mutations, so WebSockets are unnecessary here. One shared snapshot read, not one query per viewer, drives updates. Its full snapshots are a simplicity trade-off for this small seeded catalogue.
@@ -47,8 +48,12 @@ erDiagram
 
 | Feature | The model does | Code verifies |
 | --- | --- | --- |
-| Seller draft from rough notes | Selects source IDs for the title, ordered description and tags, plus the category | Returned JSON matches the schema; verified source IDs become exact, editable source text and quotes; seller reviews the editable fields before publishing |
+| Seller draft from rough notes | Hosted MiniLM ranks eligible details against the item name. Optional native Qwen proposes source IDs and an allowed category. | Code checks source IDs and wattage, assembles editable fields from source lines, returns exact quotes and reports omitted line numbers. |
 | Ask Relay | Local Qwen selects source IDs. The hosted candidate uses MiniLM to rank seller sentences for supported cord and Bluetooth questions. | Public listing, version, relevance and exact source text. Supported typed comparisons and explicit seller claims also work without inference. |
+
+Seller-only `POST /api/draft` returns a preview and performs no listing write. Hosted seller notes remain on the instance and are excluded from diagnostics. The one-attempt-per-five-seconds window uses expiring process memory. The web process shares one child worker with Ask Relay. Hosted MiniLM ranks text, and code extracts the fields or evidence and derives the buyer verdict. There is no free-form generation. Seller category hints are deterministic and an unclear category is omitted from the suggestion.
+
+**Apply selected fields** updates only the editor. **Undo last suggestion** restores the most recent applied fields without overwriting later manual edits. Review is required before saving AI-assisted fields. Saving a new draft and publishing a completed, saved fixed-price listing are separate owner actions. The draft endpoint never sets typed specs or sale terms.
 
 The buyer-only `POST /api/check` reads the selected listing and alternatives through public-only PostgreSQL queries. Relay rechecks the selected listing’s version and visibility before returning a response. The server computes supported typed comparisons, reads stock and variant evidence, and filters available fixed-price alternatives. For other questions, the optional local Qwen2.5 model selects a source ID within eight seconds. The fallback recognizes explicit claims such as a detachable cord or Bluetooth support, quotes exactly what the seller listed and reports Unknown for conflicting or missing support. The hosted candidate uses the checked-in release’s pinned MiniLM asset manifest and an isolated, single-request CPU process. The model ranks current public listing sentences. Code requires a supported question, an explicit claim, sufficient confidence and a clear lead over distractors before displaying a citation. The server derives the verdict and carries the seller’s quote verbatim. Missing assets and busy, failed or timed-out inference fall back to listing evidence or Unknown. The buyer question and listing stay on the service instance.
 

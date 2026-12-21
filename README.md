@@ -1,6 +1,6 @@
 # Relay · Gear exchange
 
-A local Next.js and PostgreSQL marketplace with live auctions, fixed listings, Buy Now, mock payments and two optional local inference tools. AI-assisted implementation for Dhruv Kandpal’s assessment. The candidate should review and be ready to explain the decisions below. No real payments, shipping or email. The [public Render demo](https://relay-marketplace-demo.onrender.com/) is browseable without a site password; the hosted seller editor is manual. The Ask Relay candidate adds on-instance evidence selection with a deterministic fallback. The local setup below also supports optional Ollama.
+A Next.js and PostgreSQL marketplace with fixed-price listings, live auctions, Buy Now and mock payments. The [public Render demo](https://relay-marketplace-demo.onrender.com/) uses fictional accounts and on-instance MiniLM for seller drafting and Ask Relay. Native development can use optional local Ollama. No real payments, shipping or email.
 
 [Reviewer checklist](docs/SUBMISSION.md) · [Implemented architecture](docs/IMPLEMENTATION.md) · [Artwork provenance](docs/ARTWORK.md) · [Verification](docs/VERIFICATION.md)
 
@@ -52,6 +52,24 @@ After npm ci, stop the demo and run **npm run verify**. This builds production N
 - With a local Chromium executable, run `CHROME=/path/to/chromium bash local.sh mobile` after the build. This tests 375 px layout, a clock a day ahead and an unreachable model followed by a successful bid. Browser QA uses disposable fixtures and never the Render database.
 - With the model running, `CHROME=/path/to/chromium bash local.sh walk` captures two simultaneous browser views with a seller interlude in .local/frames. It takes about 5:40 and uses a new test database. Do not use a personal browser profile. The private video is kept outside Git. Run `CHROME=/path/to/chromium bash local.sh shots` with Ollama running for the desktop and mobile captures. The hero is AI-generated and brand-free.
 
+## Try seller drafting
+
+1. Open **Account → Sign in as a seller**. In the hosted demo, use **Create a seller account** with a fictional `@demo.test` address and a unique demo password. Then open **New listing** from the seller dashboard.
+2. In **Draft from product notes**, enter the item name first and one fictional fact per line. Choose **Draft listing**.
+
+   ```text
+   Compact USB-C desk charger
+   Rated output: 65 W
+   USB-C port
+   ```
+
+3. Review the source quotes and any omitted line numbers. Choose **Apply selected fields**. Populated fields are unchecked by default. **Undo last suggestion** restores the previous values of fields changed by the last apply action if you have made no later edits to those fields.
+4. Verify the final fields and confirm the review checkbox before **Save private draft**. Enter sale terms and structured specs separately. To publish a completed fixed-price draft, reopen it from **Your listings** and choose **Publish listing** after reviewing the public visibility warning.
+
+Hosted MiniLM ranks eligible note lines against the item name. Relay assembles the preview from those lines without generating free-form text. Notes stay on the instance and are excluded from diagnostics. Generating, applying or undoing a suggestion creates no listing. If inference is unavailable, continue editing manually. A short `Retry-After` message appears for early repeats.
+
+Pasted category or tags labels and unsupported claims may appear as omitted line numbers. Review those lines in your notes and enter any verified details manually. Put confirmed input and output wattages on separate labeled lines. Equivalent values are accepted and conflicting or ambiguous ratings prompt clarification. When Relay has no clear category cue, it keeps your selection.
+
 ## Local inference
 
 For native use, install Ollama, start `ollama serve` if needed and prefetch `ollama pull qwen2.5:1.5b`. The Node server defaults to http://127.0.0.1:11434. For Compose, start `docker compose --profile ai up -d ollama`, then `docker compose exec ollama ollama pull qwen2.5:1.5b`. The optional model volume persists. Configure MODEL, MODEL_URL and PROVIDER through the shell or Compose environment. See .env.example. Do not input personal data.
@@ -64,17 +82,6 @@ PROVIDER=openai bash local.sh ai
 ```
 
 The second adapter targets a local OpenAI-compatible /v1/chat/completions endpoint with structured outputs. No key is needed. The default adapter uses /api/generate. Both require Zod-validated JSON. The local seller request has a 45-second deadline. If it fails, keep editing manually. Optional local buyer inference has an eight-second deadline and falls back to verified listing evidence or Unknown.
-
-**Seller Listing Evidence Check** turns rough notes into an editable title, description, category and tags. Open **Account → Sign in as a seller**, sign in as the local demo seller and try:
-
-```text
-compact desk charger
-65 W output
-USB-C port
-matte black finish
-```
-
-The model orders the source facts and selects the title, category and tags. The server verifies source IDs and assembles the returned text from those exact lines; the seller gets an editable draft with quotes. Enter one factual detail per line. Unsupported marketing or warranty claims do not get created by inference. Use the editable suggestion, review the final fields, and set sale terms before saving. Enter typed specs separately, for example `{"connector":"USB-C","watts":65}`.
 
 **Ask Relay** uses public data from the selected listing. It answers listed facts, supported wattage and connector comparisons, and alternatives by category, INR budget, connector, minimum watts and listed color. On a fresh local seed, ask “Can I remove the cord?” on **Loop headphones Max** and expand **Listing details** to see the seller sentence. The persistent public listing has no detachable-cord statement, so it returns **Unknown**. Local Qwen can select a source ID for an ordinary question when the local model is available. Replies identify the model only when it selected a source. If local inference is offline, explicit supported claims still produce a cited answer. The hosted build uses a pinned MiniLM model to rank seller evidence for supported cord and Bluetooth questions. The public Render release `d1cf4685200e7ed272a872b6f1a658d1b2419ce6` was verified on **Loop headphones Max**. “Is this a wired headset?” returned **Yes**, cited “Padded wired over-ear set · Edition 7”, and displayed the MiniLM label. It can answer known facts with a listing citation when the model is missing or busy. It does not send questions to a model API. On **Arc charger Air**, try a 45 W requirement and then 90 W for outcomes against its listed rating.
 
@@ -165,12 +172,12 @@ Prefix /api. POST requests require application/json and same host for browser or
 | POST checkout | Buyer | cart array of id, price, version and quantity |
 | POST my-bids | Buyer | Own bid summaries and masked public auction state |
 | POST orders, pay | Buyer | own orders including wins, or winning order id |
-| POST draft | Local seller or admin | notes → editable values and quotes |
+| POST draft | Seller or admin | notes → editable values, source quotes, and omitted line numbers. Hosted early retries return 429. |
 | POST check | Buyer | id, version, question → verdict and cited reason |
 
 ## Limits and next week
 
-Legacy gear categories reuse reference artwork; explicitly listed retail colors have separate artwork and stock. No image uploads, proxy bids or real fulfillment. Local inference is not available on the hosted demo. The demo has no login throttling, password recovery, persistent carts, grouped receipts or pagination. Next steps are production authentication hardening, transactional migrations, a persistent cart with retry keys, inventory audit logs, per-item streaming and a larger adversarial evidence suite. Test the Compose path on Docker before sharing it as verified.
+Legacy gear categories reuse reference artwork; explicitly listed retail colors have separate artwork and stock. No image uploads, proxy bids or real fulfillment. The hosted demo uses a shared, bounded MiniLM worker and limits sign-in and seller drafting attempts. Password recovery, persistent carts, grouped receipts and pagination are outside the demo scope. Next steps are production authentication hardening, transactional migrations, a persistent cart with retry keys, inventory audit logs, per-item streaming and a larger adversarial evidence suite. Test the Compose path on Docker before sharing it as verified.
 
 ## Shoppable campaign
 
