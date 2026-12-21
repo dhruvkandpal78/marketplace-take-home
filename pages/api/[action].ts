@@ -100,7 +100,7 @@ export default async function handler(
       });
       res.setHeader(
         "Set-Cookie",
-        "session=" + raw + "; Path=/; HttpOnly; SameSite=Strict",
+        "session=" + raw + "; Path=/; HttpOnly; SameSite=Strict" + (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
       );
       return res.json(actor);
     }

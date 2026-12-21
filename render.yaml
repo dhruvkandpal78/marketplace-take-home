@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: relay-marketplace-demo
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci --no-audit --no-fund && npm run build
+    startCommand: node render-start.mjs
+    healthCheckPath: /healthz
+    autoDeployTrigger: off
+    envVars:
+      - key: NODE_VERSION
+        value: 24.17.0
+      - key: RELAY_HOSTED_DEMO
+        value: "yes"
+      - key: MODEL_URL
+        value: http://127.0.0.1:1
+      - key: RELAY_VISITOR_PASSWORD
+        generateValue: true
+      - key: RELAY_SELLER_PASSWORD
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-demo-db
+          property: connectionString
+databases:
+  - name: relay-demo-db
+    databaseName: market_demo
+    region: oregon
+    plan: free
+    ipAllowList: []
