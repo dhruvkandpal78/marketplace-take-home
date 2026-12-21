@@ -1,6 +1,6 @@
 # Relay · Gear exchange
 
-A local Next.js and PostgreSQL marketplace with live auctions, fixed listings, Buy Now, mock payments and two optional local inference tools. AI-assisted implementation for Dhruv Kandpal’s assessment. The candidate should review and be ready to explain the decisions below. No real payments, shipping or email. The [public Render demo](https://relay-marketplace-demo.onrender.com/) is browseable without a site password; the hosted build does not run local AI. Follow the local setup below to exercise both AI features.
+A local Next.js and PostgreSQL marketplace with live auctions, fixed listings, Buy Now, mock payments and two optional local inference tools. AI-assisted implementation for Dhruv Kandpal’s assessment. The candidate should review and be ready to explain the decisions below. No real payments, shipping or email. The [public Render demo](https://relay-marketplace-demo.onrender.com/) is browseable without a site password; the hosted seller editor is manual. The Ask Relay candidate adds on-instance evidence selection with a deterministic fallback. The local setup below also supports optional Ollama.
 
 [Reviewer checklist](docs/SUBMISSION.md) · [Implemented architecture](docs/IMPLEMENTATION.md) · [Artwork provenance](docs/ARTWORK.md) · [Verification](docs/VERIFICATION.md)
 
@@ -30,9 +30,9 @@ The three synthetic accounts share the public demo password `counterpoint`. Use 
 | --- | --- | --- |
 | maya@demo.test | Buyer | Search for Arc charger Air, bid ₹100 |
 | leo@demo.test | Buyer | Watch the live bid, try ₹104 and then ₹105 in the last two minutes |
-| studio@demo.test | Admin | Sell or open an untouched listing to edit. Dates are UTC, prices entered in rupees |
+| studio@demo.test | Admin | Choose Account → Sign in as a seller and open Seller dashboard. Dates are UTC, prices entered in rupees |
 
-Sort by Ending soon. The first three lots close 3, 6 and 9 minutes after the seed transaction starts. The first has a ₹105 reserve. A qualifying late bid adds two minutes. When Sold appears, open My wins and mock Pay Now. Try Arc charger Go and Field camera Air for a mixed cart before anyone bids on the camera. Signup creates only buyers.
+Sort by Ending soon. The first three lots close 3, 6 and 9 minutes after the seed transaction starts. The first has a ₹105 reserve. A qualifying late bid adds two minutes. When Sold appears, open My wins and mock Pay Now. Try Arc charger Go and Field camera Air for a mixed cart before anyone bids on the camera. Use Account to choose a buyer or seller flow. Use the seeded admin for local seller review or create a fictional account in the selected role.
 
 **Fresh deadlines without erasing data.** While the demo is running, use one of the following commands from another terminal. Each adds 32 new items with new IDs and prints the first three IDs and deadlines. Find the batch under Newest. Names repeat. Existing users, orders, carts in open tabs, bids and deadlines are untouched. Normal startup skips seeding if users exist. The append path requires a confirmation flag, DEMO=yes and database market_demo.
 
@@ -63,9 +63,9 @@ bash local.sh ai
 PROVIDER=openai bash local.sh ai
 ```
 
-The second adapter targets a local OpenAI-compatible /v1/chat/completions endpoint with structured outputs. No key is needed. The default adapter uses /api/generate. Both require Zod-validated JSON. Failures or a 45 s deadline show a manual fallback. No canned replies.
+The second adapter targets a local OpenAI-compatible /v1/chat/completions endpoint with structured outputs. No key is needed. The default adapter uses /api/generate. Both require Zod-validated JSON. The local seller request has a 45-second deadline. If it fails, keep editing manually. Optional local buyer inference has an eight-second deadline and falls back to verified listing evidence or Unknown.
 
-**Seller Listing Evidence Check** turns rough notes into an editable title, description, category and tags. Open **Sell on Relay**, sign in as the local demo seller and try:
+**Seller Listing Evidence Check** turns rough notes into an editable title, description, category and tags. Open **Account → Sign in as a seller**, sign in as the local demo seller and try:
 
 ```text
 compact desk charger
@@ -76,7 +76,7 @@ matte black finish
 
 The model orders the source facts and selects the title, category and tags. The server verifies source IDs and assembles the returned text from those exact lines; the seller gets an editable draft with quotes. Enter one factual detail per line. Unsupported marketing or warranty claims do not get created by inference. Use the editable suggestion, review the final fields, and set sale terms before saving. Enter typed specs separately, for example `{"connector":"USB-C","watts":65}`.
 
-**Buyer Product Q&A** uses the current listing’s specs and seller description. Qwen selects the supporting claim for ordinary questions; code checks the listing version and returns the source text. Supported numerical or connector comparisons use deterministic logic, not the model. Ordinary questions may return a quoted seller fact instead of a compatibility verdict. On a fresh seed, ask “Can I remove the cord?” on **Loop headphones Max** for a cited local-model answer. On **Arc charger Air**, try 45 W, 90 W and Bluetooth to compare the deterministic verdicts and missing information. The explanation is built from verified values. The supported grammar covers minimum watts and selected connector names. Ambiguous requests and missing evidence return Unknown. No embeddings are needed for a tiny single-product dictionary. The small local model trades language flexibility for low resource use.
+**Ask Relay** uses public data from the selected listing. It answers listed facts, supported wattage and connector comparisons, and alternatives by category, INR budget, connector, minimum watts and listed color. On **Loop headphones Max**, ask “Can I remove the cord?” and expand **Listing details** to see the seller sentence. Try an unsupported question for **Unknown**. Local Qwen can select a source ID for an ordinary question when the local model is available. Replies identify the model only when it selected a source. If local inference is offline, explicit supported claims still produce a cited answer. The hosted candidate uses a pinned MiniLM model to rank public seller sentences for supported cord and Bluetooth questions. It can answer known facts with a listing citation when the model is missing or busy. It does not send questions to a model API. On **Arc charger Air**, try a 45 W requirement and then 90 W for outcomes against its listed rating.
 
 ## How to review the code
 
@@ -204,9 +204,9 @@ docker compose up --build -d --force-recreate seed web worker
 docker compose logs --tail=40 seed web worker
 ```
 
-Wait for the seed service to exit successfully and open http://127.0.0.1:3000. Refresh the browser. An untouched upgraded demo has 46 listings and a Seller sign-in button under Using Relay in the footer. Existing sales and previous batch additions may affect the visible total. The seed adds the new retail listings once and preserves original IDs, sessions, bids and orders. Keep the existing database volume. If using a different directory, match the old Compose project name explicitly with -p on every command to keep using the same volume.
+Wait for the seed service to exit successfully and open http://127.0.0.1:3000. Refresh the browser. An untouched upgraded demo has 46 listings and a seller sign-in option under Account. Existing sales and previous batch additions may affect the visible total. The seed adds the new retail listings once and preserves original IDs, sessions, bids and orders. Keep the existing database volume. If using a different directory, match the old Compose project name explicitly with -p on every command to keep using the same volume.
 
-The Seller sign-in entry uses existing seller accounts. The local demo credentials are in the account table above. Buyer accounts retain buyer permissions.
+The Sign in as a seller entry uses existing seller accounts. The local demo credentials are in the account table above. Buyer accounts retain buyer permissions.
 
 Guests can use the storefront, filters, quick search and listing details before opening Account. Signing in from a listing returns to that listing without submitting a bid or purchase. Seller sign-in opens the seller editor only for a verified seller role.
 

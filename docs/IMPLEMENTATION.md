@@ -33,7 +33,7 @@ erDiagram
 - `items` holds both the catalogue and auction terms. Pure auctions have no Buy Now price; non-fixed listings have at most one stock unit. Stock cannot go negative. Timestamps are compared against a database clock. Prices and bids are integer INR paise.
 - `bids` enforces a unique (auction ID, amount), even if an application bug attempts a duplicate. `bid_receipts` gives the same authenticated buyer and listing a stable replay result for the same key and amount. The application refuses to reuse a key for another amount.
 - `orders` records item, buyer, quoted amount and whether it was won or paid. There can be only one winning order per item. New purchases retain the listed color and category; older purchases may not.
-- `sessions` stores a digest of the random session token. Passwords use salted scrypt. Buyer signup cannot grant the seller role. Seller API calls check the session and ownership; public seller landing is not authorization.
+- `sessions` stores a digest of the random session token. Passwords use salted scrypt. Signup creates the selected buyer or seller role, while admin access is reserved for the seeded studio account. Seller API calls check the session and ownership; public seller landing is not authorization.
 
 ### What happens in a race?
 
@@ -48,9 +48,9 @@ erDiagram
 | Feature | The model does | Code verifies |
 | --- | --- | --- |
 | Seller draft from rough notes | Selects source IDs for the title, ordered description and tags, plus the category | Returned JSON matches the schema; verified source IDs become exact, editable source text and quotes; seller reviews the editable fields before publishing |
-| Buyer product Q&A | Selects relevant facts from the current listing’s descriptions and specs for ordinary questions | Listing version, evidence IDs, exact text, typed wattage and supported connector comparisons; ambiguous or absent evidence remains unknown |
+| Ask Relay | Local Qwen selects source IDs. The hosted candidate uses MiniLM to rank seller sentences for supported cord and Bluetooth questions. | Public listing, version, relevance and exact source text. Supported typed comparisons and explicit seller claims also work without inference. |
 
-Qwen2.5 1.5B was selected as a compact local model, not a claim that it outperforms hosted models. The API switches between the Ollama and compatible provider via environment configuration. Results are bounded and validated. If the service is unavailable, commerce and manual editing continue. There is no cross-catalogue vector search; exact structured lookup plus small per-product evidence fits the task. Product photos never establish technical claims. Supported wattage and connector comparisons run deterministically and need not call the model.
+The buyer-only `POST /api/check` reads the selected listing and alternatives through public-only PostgreSQL queries. Relay rechecks the selected listing’s version and visibility before returning a response. The server computes supported typed comparisons, reads stock and variant evidence, and filters available fixed-price alternatives. For other questions, the optional local Qwen2.5 model selects a source ID within eight seconds. The fallback recognizes explicit claims such as a detachable cord or Bluetooth support, quotes exactly what the seller listed and reports Unknown for conflicting or missing support. The hosted candidate uses the checked-in release’s pinned MiniLM asset manifest and an isolated, single-request CPU process. The model ranks current public listing sentences. Code requires a supported question, an explicit claim, sufficient confidence and a clear lead over distractors before displaying a citation. The server derives the verdict and carries the seller’s quote verbatim. Missing assets and busy, failed or timed-out inference fall back to listing evidence or Unknown. The buyer question and listing stay on the service instance.
 
 ## Scope
 

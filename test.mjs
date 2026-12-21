@@ -344,6 +344,42 @@ const phone = retailRows.find(
 );
 const ask = (item, question) =>
   post(a, "check", { id: item.id, version: item.version, question });
+const headset =
+  retailRows.find((row) => row.title === "Loop headphones Max") ??
+  (
+    await pool.query("select id,version from items where title=$1", [
+      "Loop headphones Max",
+    ])
+  ).rows[0];
+const citedCord = await ask(headset, "Can I remove the cord?");
+assert.equal(citedCord.status, 200);
+assert.equal(citedCord.data.verdict, "Yes");
+assert.equal(
+  citedCord.data.evidence[0].quote,
+  "The headset comes with a detachable cable.",
+);
+assert.equal(citedCord.data.model, undefined);
+assert.equal(
+  (await ask(headset, "Does this support Bluetooth?")).data.verdict,
+  "Unknown",
+);
+assert.equal(
+  (
+    await ask(
+      { ...headset, version: headset.version + 1 },
+      "Can I remove the cord?",
+    )
+  ).status,
+  409,
+);
+assert.equal(
+  (await ask(await item(1), "Does it supply 45 W and support Bluetooth?")).data
+    .verdict,
+  "Unknown",
+);
+console.log(
+  "PASS Ask Relay answers with public evidence when the local model is offline",
+);
 const knownColor = await ask(overshirt, "What color is it?");
 assert.equal(knownColor.status, 200);
 assert.match(knownColor.data.reason, /Tobacco/);
@@ -358,6 +394,24 @@ const fits = await ask(phone, "Recommend alternatives under ₹20000 with USB-C"
 assert.equal(fits.data.recommendations.length, 2);
 assert.match(fits.data.recommendations[0].title, /Midnight dual-camera/);
 assert.match(fits.data.recommendations[0].why, /USB-C/);
+const firstRecommendation = fits.data.recommendations[0].id;
+const { price: boundary } = (
+  await pool.query("select price from items where id=$1", [firstRecommendation])
+).rows[0];
+assert.ok(
+  !(await ask(phone, `Recommend alternatives under ₹${boundary / 100}`)).data
+    .recommendations,
+);
+assert.equal(
+  (await ask(phone, `Recommend alternatives up to ₹${boundary / 100}`)).data
+    .recommendations[0].id,
+  firstRecommendation,
+);
+assert.equal(
+  (await ask(phone, "Recommend alternatives with USB-C or HDMI")).data
+    .recommendations,
+  undefined,
+);
 const noMatch = await ask(phone, "Recommend alternatives under ₹500");
 assert.match(noMatch.data.reason, /couldn’t find/);
 assert.equal(

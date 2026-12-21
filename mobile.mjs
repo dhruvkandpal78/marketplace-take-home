@@ -29,7 +29,10 @@ try {
   assert.equal(await p.locator(".card").count(), 8);
   const first = p.locator(".card").first();
   assert.match(await first.innerText(), /Arc charger Air/);
-  assert.match(await first.locator("time").innerText(), /^00:0[12]:/);
+  assert.match(
+    await first.locator(".relay-listing-status").innerText(),
+    /^00:0[12]:/,
+  );
   await first.click();
   await fits();
   await p.getByText("Sign in to participate").click();
@@ -49,7 +52,7 @@ try {
     .getByPlaceholder("Ask about this product")
     .fill("Does the listing describe it as compact?");
   await p.getByRole("button", { name: "Check compatibility" }).click();
-  await p.getByText("Local model unavailable. Check specs manually.").waitFor();
+  await p.getByText("The listing doesn’t confirm that detail.").waitFor();
   await p.keyboard.press("Escape");
   await p.locator("input[type=number]").fill("100");
   await p.getByText("Place bid").click();

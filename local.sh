@@ -5,13 +5,15 @@ export NEXT_TELEMETRY_DISABLED=1
 mode=${1:-demo}
 case "$mode" in
 demo) db=market_demo; data="$PWD/.local/demo"; export DEMO=yes ;;
-test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details|accounts) db=market_test; data=$(mktemp -d) ;;
+test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details|accounts|ask-hosted) db=market_test; data=$(mktemp -d) ;;
 *) exit 2 ;;
 esac
 bin=node_modules/@embedded-postgres/linux-x64/native/bin
 if [[ ! -x "$bin/postgres" ]]; then echo 'Install optional dependencies with npm ci on Linux x64'; exit 1; fi
 mkdir -p .local
-if [[ "$mode" == mobile ]]; then export MODEL_URL=http://127.0.0.1:1; fi
+if [[ "$mode" == mobile || "$mode" == test ]]; then
+ export MODEL_URL=http://127.0.0.1:1
+fi
 export DATABASE_URL="postgres://market@127.0.0.1:5668/$db"
 if [[ ! -f "$data/PG_VERSION" ]]; then
  "$bin/initdb" -D "$data" -U market -A trust -E UTF8 --locale=C >/dev/null
@@ -50,6 +52,7 @@ JS
  node seed.mjs
  export RELAY_HOSTED_DEMO=yes
 fi
+if [[ "$mode" == ask-hosted ]]; then export RELAY_HOSTED_DEMO=yes; fi
 node worker.mjs &
 worker=$!
 node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
@@ -69,6 +72,7 @@ case "$mode" in
  mobile) node mobile.mjs ;;
  storefront) node storefront-test.mjs ;;
  accounts) node seller-navigation-test.mjs ;;
+ ask-hosted) RELAY_TEST_WEB_PID="$web" node buyer-model-test.mjs ;;
  ask-motion) node ask-motion-test.mjs ;;
  retail-details) node retail-details-test.mjs ;;
  ai) node ai-test.mjs ;;

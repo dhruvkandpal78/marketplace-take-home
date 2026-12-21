@@ -32,9 +32,9 @@ type Props = {
 
 const suggestedQuestions: Record<string, [string, string][]> = {
   Eyewear: [
-    ["frame", "What are the frames made of?"],
+    ["frame", "Frame material?"],
     ["fit", "How do they fit?"],
-    ["bridgeWidth", "How wide is the bridge?"],
+    ["bridgeWidth", "Bridge width?"],
     ["color", "Which colors are listed?"],
   ],
   Bags: [
@@ -236,8 +236,8 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                           <details>
                             <summary>Listing details</summary>
                             <dl>
-                              {reply.answer.evidence.map((detail) => (
-                                <div key={detail.label}>
+                              {reply.answer.evidence.map((detail, index) => (
+                                <div key={`${detail.label}-${index}`}>
                                   <dt>{detail.label}</dt>
                                   <dd>
                                     {detail.value}

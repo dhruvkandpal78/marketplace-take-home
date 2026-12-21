@@ -193,6 +193,17 @@ const fields = {
 const saved = await post("save", { fields }, seller.cookie);
 assert.equal(saved.status, 200);
 const id = saved.data.id;
+const privateAnswer = await post(
+  "check",
+  {
+    id,
+    version: 1,
+    question: "What is the listed color?",
+  },
+  buyer.cookie,
+);
+assert.equal(privateAnswer.status, 409);
+assert.equal(privateAnswer.data.evidence, undefined);
 const other = await post("login", {
   email: "seller-320@demo.test",
   password,

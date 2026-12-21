@@ -6,6 +6,7 @@ import {
 } from "../../lib/shop-evidence.mjs";
 import { save } from "../../lib/editor";
 import { evidence, check } from "../../lib/ai";
+import { hasComparison } from "../../lib/buyer-grounding.mjs";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   pool,
@@ -260,17 +261,28 @@ export default async function handler(
         )
       ).rows[0];
       requireState(item && item.version === b.version, "Refresh listing");
+      const fresh = async () =>
+        (
+          await pool.query(
+            "select 1 from items where id=$1 and version=$2 and not demo_private",
+            [item.id, item.version],
+          )
+        ).rowCount;
+      const changed = {
+        reason: "The listing changed. Ask again for current details.",
+      };
       try {
         if (alternativeRequest(question)) {
           const { rows } = await pool.query(
             "select id,title,category,kind,price,stock,outcome,specs from items where not demo_private and category=$1 and kind='fixed' and stock>0 and outcome is null",
             [item.category],
           );
-          return res.json(alternatives(question, item, rows));
+          return res.json(
+            (await fresh()) ? alternatives(question, item, rows) : changed,
+          );
         }
         // Numeric watt requirements and explicit connector names remain compatibility checks.
-        const isRequirement =
-          /\d\s*w(?:atts?)?\b|\b(?:USB-C|USB-A|HDMI|3\.5 mm)\b/i.test(question);
+        const isRequirement = hasComparison(question);
         const selected = variants[item.title as keyof typeof variants];
         if (
           item.kind === "fixed" &&
@@ -302,30 +314,17 @@ export default async function handler(
           });
         }
         const direct = !isRequirement ? listingFact(question, item) : undefined;
-        // A direct spec is faster. If that field is absent, allow the model to
-        // locate the answer in another spec or the actual seller description.
         const result = direct?.evidence?.length
           ? direct
-          : await check(question, item).catch((failure) => {
-              if (direct) return direct;
-              throw failure;
-            });
-        if (
-          !(
-            await pool.query("select 1 from items where id=$1 and version=$2", [
-              item.id,
-              item.version,
-            ])
-          ).rowCount
-        )
-          return res.json({
-            reason: "The listing changed. Ask again for current details.",
-          });
-        return res.json(result);
+          : await check(question, item);
+        return res.json((await fresh()) ? result : changed);
       } catch {
         return res
           .status(503)
-          .json({ error: "Local model unavailable. Check specs manually." });
+          .json({
+            error:
+              "Listing evidence is temporarily unavailable. Try again shortly.",
+          });
       }
     }
     if (u.role !== "buyer")

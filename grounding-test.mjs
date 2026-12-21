@@ -1,32 +1,144 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sellerSource, verifySellerDraft } from "./lib/seller-draft.mjs";
-import { buyerFact, buyerSources, requirement } from "./lib/buyer-grounding.mjs";
+import {
+  buyerFact,
+  buyerSources,
+  descriptionEvidence,
+  modelDescriptionEvidence,
+  requirement,
+} from "./lib/buyer-grounding.mjs";
 
 test("seller draft is assembled from cited fixture facts only", () => {
-  const notes = sellerSource("compact desk charger\n65 W output\nUSB-C port\nwarranty not specified");
-  assert.deepEqual(notes.map(row => row.line), [1, 2, 3]);
+  const notes = sellerSource(
+    "compact desk charger\n65 W output\nUSB-C port\nwarranty not specified",
+  );
+  assert.deepEqual(
+    notes.map((row) => row.line),
+    [1, 2, 3],
+  );
   const result = verifySellerDraft(
     { titleLine: 1, details: [2, 3, 3], tags: [2, 3], category: "Power" },
     notes,
   );
-  assert.equal(result.values.description, "Compact desk charger. 65 W output. USB-C port.");
-  assert.deepEqual(result.refs.map(row => row.line), [1, 2, 3]);
-  assert.throws(() => verifySellerDraft({ titleLine: 1, details: [9], tags: [2], category: "Power" }, notes), /source/i);
+  assert.equal(
+    result.values.description,
+    "Compact desk charger. 65 W output. USB-C port.",
+  );
+  assert.deepEqual(
+    result.refs.map((row) => row.line),
+    [1, 2, 3],
+  );
+  assert.throws(
+    () =>
+      verifySellerDraft(
+        { titleLine: 1, details: [9], tags: [2], category: "Power" },
+        notes,
+      ),
+    /source/i,
+  );
 });
 
 test("seller draft rejects contradictory ratings before presenting the result", () => {
   const notes = sellerSource("charger\n65 W output\n30 W output");
   assert.throws(
-    () => verifySellerDraft({ titleLine: 1, details: [2, 3], tags: [2], category: "Power" }, notes),
+    () =>
+      verifySellerDraft(
+        { titleLine: 1, details: [2, 3], tags: [2], category: "Power" },
+        notes,
+      ),
     /confirm the listing wattage/i,
   );
 });
 
 test("buyer reply cannot present unrelated or nonexistent citation IDs", () => {
-  const sources = buyerSources({ specs: { connector: "3.5 mm" }, description: "The headset comes with a detachable cable." });
-  assert.match(buyerFact("Can I remove the cord?", { intent: "fact", citation: 2 }, sources).reason, /detachable cable/);
-  assert.equal(buyerFact("Is it waterproof?", { intent: "fact", citation: 2 }, sources), null);
-  assert.equal(buyerFact("Can I remove the cord?", { intent: "fact", citation: 900 }, sources), null);
+  const sources = buyerSources({
+    specs: { connector: "3.5 mm" },
+    description: "The headset comes with a detachable cable.",
+  });
+  assert.match(
+    buyerFact(
+      "Can I remove the cord?",
+      { intent: "fact", citation: 2 },
+      sources,
+    ).reason,
+    /detachable cable/,
+  );
+  assert.equal(
+    buyerFact("Is it waterproof?", { intent: "fact", citation: 2 }, sources),
+    null,
+  );
+  assert.equal(
+    buyerFact(
+      "Can I remove the cord?",
+      { intent: "fact", citation: 900 },
+      sources,
+    ),
+    null,
+  );
   assert.equal(requirement("Can I use either a 30 W or 45 W device?"), null);
+});
+
+test("explicit description evidence gives yes, no, or unknown with original quotes", () => {
+  const question = "Can I remove the cord?";
+  const yes = "The headset comes with a detachable cable.";
+  const no = "The cable is fixed.";
+  const answer = (description) =>
+    descriptionEvidence(question, buyerSources({ description }));
+  assert.equal(answer(yes).verdict, "Yes");
+  assert.equal(answer(no).verdict, "No");
+  const conflicting = answer(yes + " " + no);
+  assert.equal(conflicting.verdict, "Unknown");
+  assert.deepEqual(
+    conflicting.evidence.map(({ quote }) => quote),
+    [yes, no],
+  );
+  assert.equal(answer("The headset could come with a detachable cable."), null);
+  assert.equal(
+    descriptionEvidence(
+      "Can I remove the cord and use Bluetooth?",
+      buyerSources({ description: yes }),
+    ),
+    null,
+  );
+});
+
+test("comparison refuses multiple or reversed requirements", () => {
+  assert.equal(requirement("Does it supply 45 W and support Bluetooth?"), null);
+  assert.equal(requirement("Does it supply at most 45 W?"), null);
+  assert.equal(requirement("Is this USB-C or USB-A?"), null);
+  assert.deepEqual(requirement("Does this supply exactly 45 W?"), {
+    field: "watts",
+    target: "45",
+    exact: true,
+  });
+});
+
+test("a semantic result only uses supported, high-confidence listing evidence", async () => {
+  const sources = buyerSources({
+    specs: { color: "Black" },
+    description: "The headset comes with a detachable cable.",
+  });
+  const question = "Does the cord come off?";
+  const selected = await modelDescriptionEvidence(
+    question,
+    sources,
+    async () => [0.73, 0.19],
+  );
+  assert.equal(selected.verdict, "Yes");
+  assert.equal(selected.evidence[0].source, "Seller description");
+  assert.equal(
+    await modelDescriptionEvidence(question, sources, async () => [0.72, 0.71]),
+    null,
+  );
+  assert.equal(
+    await modelDescriptionEvidence(question, sources, async () => [0.17, 0.81]),
+    null,
+  );
+  assert.equal(
+    await modelDescriptionEvidence("Is the cable USB?", sources, () => {
+      assert.fail("An unsupported question must not reach the ranker");
+    }),
+    null,
+  );
 });

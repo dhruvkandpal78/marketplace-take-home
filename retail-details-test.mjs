@@ -113,10 +113,17 @@ try {
     assert.ok(
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     );
+    await open("Loop headphones Max");
+    await button("Ask Relay").click();
+    await ask("Can I remove the cord?", /detachable cable/);
+    await page.getByText("Listing details", { exact: true }).click();
+    await page.getByText(/detachable cable.*Seller description/).waitFor();
+    await ask("Can I use this under water?", /Unknown/);
+    await button("Minimize").click();
     console.log(
       "PASS",
       width,
-      "eyewear, tote, lamp, color navigation, matching gallery and ordered variant",
+      "cited Ask Relay answer, unknown detail, eyewear, tote, lamp and ordered variant",
     );
     await page.close();
   }

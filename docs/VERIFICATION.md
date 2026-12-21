@@ -21,3 +21,24 @@ For reproducible commands, use the [README](../README.md). The recorded walkthro
 In one local Ollama API run, the first completed seller draft took 34.7 seconds including cold start and shared CPU load. The buyer’s cited fact took 5.5 seconds with the model loaded. The typed 45 W comparison took 101 ms and did not invoke a model. These are individual observations, not medians or guarantees. The model-off mobile test confirms the public-facing fallback while manual commerce stays available.
 
 Run `node --test grounding-test.mjs` to verify evidence guards without a model for invalid source IDs, contradictory seller ratings and unrelated buyer citations.
+
+### Ask Relay model-off checks
+
+The candidate was built with `npm run build` on Node 24.22.3. The five tests in `node --test grounding-test.mjs` passed. The disposable PostgreSQL suite passed with `MODEL_URL=http://127.0.0.1:1 bash local.sh test`, including an exact seller quote, an unsupported question, stale version rejection, and refusal to reduce a compound requirement to one number. The command exercises the API and includes the existing commerce and role checks. The late-bid timing in the table above is unrelated to Ask Relay request latency.
+
+With the local model port closed, `MODEL_URL=http://127.0.0.1:1 bash local.sh retail-details` passed at 1440 px and 375 px in Chromium. Both widths submitted a supported question, opened the seller citation and received Unknown for underwater use.
+
+### Hosted-mode candidate replay
+
+The production build prepared the pinned assets with `RELAY_HOSTED_DEMO=yes npm run build`. Six grounding tests passed. `bash local.sh test` passed against disposable PostgreSQL, including exact and exclusive INR budget boundaries, unsupported compound filters and stale listing versions. `bash local.sh accounts` passed at 1440, 320 and 390 px and rejected a buyer’s attempt to ask about a private seller listing. `bash local.sh mobile` passed at 375 px with local inference offline.
+
+`bash local.sh ask-hosted` ran actual MiniLM inference and checked exact citations, deterministic wattage results, unsupported questions, a concurrent burst and Chromium at 1440 and 375 px. A suspended inference process returned a deterministic cited answer in 1.28 s, and the next compatibility request succeeded. With model assets absent, the same Chromium widths passed. The model-free run had a 6 ms median over ten warm HTTP requests and produced no model labels.
+
+| Local hosted-mode run | First model request | Median of 10 warm API requests | Max warm API request |
+| --- | ---: | ---: | ---: |
+| Unthrottled | 330 ms | 15.5 ms | 52 ms |
+| Approximate 10% CPU duty cycle | 2,119 ms | 107 ms | 218 ms |
+
+The throttle suspended and resumed the Next.js server and inference subprocess on a 10 ms running and 90 ms stopped cycle. The same 1440 and 375 px flows passed under throttling. Peak sampled combined web and inference RSS was 244,636 KiB. The separate settlement worker used 35,236 KiB, for about 273 MiB total excluding the disposable database and Chromium. Twelve concurrent evidence queries all returned successful grounded results, including two model selections, within 535 ms under the throttle. These local measurements do not include Render spin-up or establish live performance. The deployed candidate SHA, provider logs and live resource use still need verification.
+
+A clean `npm ci` with `ONNXRUNTIME_NODE_INSTALL=skip` imported the bundled ONNX CPU binding. The actual `render-start.mjs` entrypoint also passed on a fresh disposable PostgreSQL cluster. The smoke check hit `/healthz`, signed up a fictional buyer, found the current product version through the catalogue and received the MiniLM-selected seller quote.
