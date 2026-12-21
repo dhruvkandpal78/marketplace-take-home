@@ -79,7 +79,7 @@ case "$mode" in
  storefront) node storefront-test.mjs ;;
  accounts) node seller-navigation-test.mjs ;;
  ask-hosted) RELAY_TEST_WEB_PID="$web" node buyer-model-test.mjs ;;
- seller-draft) node seller-draft-test.mjs ;;
+ seller-draft) RELAY_TEST_WEB_PID="$web" node seller-draft-test.mjs ;;
  ask-motion) node ask-motion-test.mjs ;;
  retail-details) node retail-details-test.mjs ;;
  ai) node ai-test.mjs ;;

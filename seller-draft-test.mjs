@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { renameSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buyerModel } from "./lib/buyer-model.mjs";
 
@@ -40,6 +42,49 @@ assert.equal(other.status, 200);
 assert.equal(buyer.status, 200);
 assert.equal((await post("draft", { notes })).status, 401);
 assert.equal((await post("draft", { notes }, buyer.cookie)).status, 403);
+
+const snapshot = await (await fetch(base + "/api/snapshot")).json();
+const headset = snapshot.rows.find(({ title }) => title === "Loop headphones Max");
+const ask = () => post("check", {
+  id: headset.id,
+  version: headset.version,
+  question: "Can I remove the cord?",
+}, buyer.cookie);
+const coldNotes = "Compact USB-C desk charger\nUSB-C port\n65 W output";
+const coldDraft = post("draft", { notes: coldNotes }, other.cookie);
+const web = Number(process.env.RELAY_TEST_WEB_PID);
+assert.ok(web > 0);
+let modelPid;
+const start = performance.now();
+while (!modelPid && performance.now() - start < 3000) {
+  const children = spawnSync(
+    "ps", ["-o", "pid=,args=", "--ppid", web.toString()], {
+      encoding: "utf8",
+      // ps exits 1 when the web process has not forked the worker yet.
+    },
+  ).stdout;
+  const worker = children.split("\n").find((line) => line.includes("buyer-model-worker.mjs"));
+  modelPid = Number(worker?.trim().split(/\s+/)[0]);
+  if (!modelPid) await delay(10);
+}
+assert.ok(modelPid, "The seller request must start the shared worker");
+process.kill(modelPid, "SIGSTOP");
+try {
+  const busy = await ask();
+  assert.equal(busy.data.verdict, "Yes");
+  assert.equal(busy.data.model, undefined);
+  const burstDraft = await post("draft", { notes: coldNotes }, other.cookie);
+  assert.equal(burstDraft.status, 503);
+  assert.equal(burstDraft.data.model, undefined);
+  await delay(4200);
+} finally {
+  process.kill(modelPid, "SIGCONT");
+}
+const cold = await coldDraft;
+assert.equal(cold.status, 200);
+assert.equal(cold.data.model, buyerModel);
+assert.deepEqual(cold.data.refs.map(({ quote }) => quote).sort(), coldNotes.split("\n").sort());
+console.log("PASS exact three-line fixture after delayed cold start");
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
@@ -86,13 +131,6 @@ try {
   assert.deepEqual(writes, []);
   console.log("PASS real MiniLM ranking, exact evidence, editable seller review");
 
-  const snapshot = await (await fetch(base + "/api/snapshot")).json();
-  const headset = snapshot.rows.find(({ title }) => title === "Loop headphones Max");
-  const ask = () => post("check", {
-    id: headset.id,
-    version: headset.version,
-    question: "Can I remove the cord?",
-  }, buyer.cookie);
   const session = (await page.context().cookies()).find(({ name }) => name === "session");
   const seller = "session=" + session.value;
   const burst = await Promise.all([

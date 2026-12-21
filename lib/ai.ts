@@ -142,6 +142,7 @@ export async function evidence(notes: string, category: string) {
     const scores = await rankBuyerSources(
       title.fact,
       details.map(({ fact }) => ({ text: fact })),
+      { seller: true },
     );
     if (
       !scores ||
