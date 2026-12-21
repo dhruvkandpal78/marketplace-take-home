@@ -30,7 +30,6 @@ try {
   const first = p.locator(".card").first();
   assert.match(await first.innerText(), /Arc charger Air/);
   assert.match(await first.locator("time").innerText(), /^00:0[12]:/);
-  const listingId = await first.getAttribute("data-listing-id");
   await first.click();
   await fits();
   await p.getByText("Sign in to participate").click();
@@ -38,7 +37,13 @@ try {
   await p.locator("input[type=password]").fill("counterpoint");
   await p.locator("form button").first().click();
   await p.getByRole("heading", { name: "Buyer dashboard" }).waitFor();
-  await p.goto(`http://127.0.0.1:3000/#item-${listingId}`);
+  await p
+    .getByRole("textbox", { name: "Quick product search" })
+    .fill("Arc charger Air");
+  await p
+    .locator(".quick-results")
+    .getByRole("button", { name: "Arc charger Air", exact: true })
+    .click();
   await p.getByRole("button", { name: "Ask Relay", exact: true }).click();
   await p
     .getByPlaceholder("Ask about this product")
