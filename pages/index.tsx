@@ -362,6 +362,32 @@ export default function Home() {
       count: categoryFamilies.get(name)?.size ?? 0,
     }))
     .sort((a, b) => b.count - a.count);
+  const categoryHighlights = ["Smartphones", "Audio", "Cameras"];
+  const otherCategories = rankedCategories.filter(
+    ({ name }) => !categoryHighlights.includes(name),
+  );
+  function categoryCard(name: string, count: number) {
+    return (
+      <button
+        key={name}
+        type="button"
+        className="category-card"
+        onClick={() => browse(name, "Newest")}
+      >
+        <div className="category-art">
+          <Art category={name} decorative />
+        </div>
+        <div className="category-caption">
+          <span>{name}</span>
+          {online && (
+            <small>
+              {count} {count === 1 ? "product" : "products"}
+            </small>
+          )}
+        </div>
+      </button>
+    );
+  }
   const heroFamilies = new Set(
     rows
       .filter((item) => heroIds.has(item.id))
@@ -635,30 +661,15 @@ export default function Home() {
                   aria-labelledby="shop-category"
                 >
                   <h2 id="shop-category">Shop by category</h2>
-                  <div className="category-grid">
-                    {rankedCategories.map(({ name, count }, index) => (
-                      <button
-                        key={name}
-                        className={
-                          index === 0
-                            ? "category-lead"
-                            : index < 3
-                              ? "category-wide"
-                              : undefined
-                        }
-                        onClick={() => browse(name, "Newest")}
-                      >
-                        <Art category={name} decorative />
-                        <div className="category-caption">
-                          <span>{name}</span>
-                          {online && (
-                            <small>
-                              {count} {count === 1 ? "product" : "products"}
-                            </small>
-                          )}
-                        </div>
-                      </button>
-                    ))}
+                  <div className="category-highlights">
+                    {categoryHighlights.map((name) =>
+                      categoryCard(name, categoryFamilies.get(name)?.size ?? 0),
+                    )}
+                  </div>
+                  <div className="category-directory">
+                    {otherCategories.map(({ name, count }) =>
+                      categoryCard(name, count),
+                    )}
                   </div>
                 </section>
                 <div className="row heading">

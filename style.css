@@ -1545,39 +1545,75 @@ body:has(.ask-relay) .footer-base {
   }
 }
 
-/* Thirteen categories: 16 desktop/tablet slots or 14 phone slots. */
-.category-shop .category-grid {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 12px;
+.category-shop {
+  --category-gap: 12px;
+  --feature-height: clamp(100px, 10vw, 144px);
+  --feature-image: calc(var(--feature-height) * 1.28);
 }
-.category-shop .category-lead,
-.category-shop .category-wide {
-  grid-column: span 2;
-}
-.category-shop .category-grid button {
+.category-shop .category-highlights,
+.category-shop .category-directory {
   display: grid;
-  grid-template-rows: auto 1fr;
+  gap: var(--category-gap);
+}
+.category-shop .category-highlights {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  margin-bottom: var(--category-gap);
+}
+.category-shop .category-directory {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.category-shop .category-card {
+  display: grid;
+  grid-template-columns: minmax(0, 76px) minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
   padding: 0;
+  overflow: hidden;
   border: 1px solid var(--edge);
-  transition: background-color 150ms ease, box-shadow 150ms ease;
+  border-radius: 10px;
+  background: #f5f6f4;
+  color: var(--ink);
+  text-align: left;
 }
-.category-shop .category-grid button:hover,
-.category-shop .category-grid button:focus-visible {
-  box-shadow: 0 3px 12px #14282225;
+.category-shop .category-card:hover {
+  background: #e9eeea;
 }
-.category-shop .category-grid img {
+.category-shop .category-highlights .category-card {
+  grid-column: 1;
+  grid-template-columns: min(55%, var(--feature-image)) minmax(0, 1fr);
+  min-height: var(--feature-height);
+}
+.category-shop .category-highlights .category-card:last-child {
+  grid-area: 1 / 2 / span 2;
+  grid-template-columns:
+    min(68%, calc(2 * var(--feature-image) + var(--category-gap) * 1.28))
+    minmax(0, 1fr);
+}
+.category-shop .category-art {
+  position: relative;
+  min-height: 0;
+  background: #e9eeea;
+}
+.category-shop .category-directory .category-art {
+  min-height: 58px;
+}
+.category-shop .category-art .product {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: clamp(76px, 8vw, 148px);
+  height: 100%;
   object-fit: cover;
 }
 .category-shop .category-caption {
   display: grid;
+  align-content: center;
   gap: 3px;
-  padding: 9px 10px;
+  padding: 10px 12px;
   overflow-wrap: anywhere;
 }
-.category-shop .category-caption span {
-  padding: 0;
+.category-shop .category-highlights .category-caption {
+  font-size: clamp(1rem, 1.65vw, 1.375rem);
 }
 .category-shop .category-caption small {
   font-size: 12px;
@@ -1585,21 +1621,47 @@ body:has(.ask-relay) .footer-base {
   letter-spacing: 0;
   text-transform: none;
 }
-@media (max-width: 1050px) {
-  .category-shop .category-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+@media (max-width: 1024px) {
+  .category-shop .category-directory {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 560px) {
-  .category-shop .category-grid {
+@media (max-width: 680px) {
+  .category-shop {
+    --category-gap: 8px;
+  }
+  .category-shop .category-highlights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+  .category-shop .category-highlights .category-card {
+    grid-column: auto;
+    grid-template: auto 1fr / minmax(0, 1fr);
+    min-height: 0;
+  }
+  .category-shop .category-highlights .category-card:last-child {
+    grid-area: auto / 1 / auto / -1;
+    grid-template: auto / min(43%, 122px) minmax(0, 1fr);
+  }
+  .category-shop .category-directory {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .category-shop .category-wide {
-    grid-column: span 1;
+  .category-shop .category-directory .category-card {
+    grid-template-columns: 48px minmax(0, 1fr);
+    font-size: 14px;
+  }
+  .category-shop .category-directory .category-art {
+    min-height: 44px;
+  }
+  .category-shop .category-highlights .category-art {
+    aspect-ratio: 760 / 590;
+  }
+  .category-shop .category-directory .category-caption {
+    padding: 7px 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .category-shop .category-grid button {
+  .category-shop .category-card {
     transition: none;
   }
 }
