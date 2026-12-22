@@ -4,7 +4,7 @@ A Next.js and PostgreSQL marketplace for fixed-price listings, live auctions, Bu
 
 [Reviewer checklist](docs/SUBMISSION.md) · [Live Render demo](https://relay-marketplace-demo.onrender.com/) · [Hosted verification and releases](docs/RENDER_DEMO.md)
 
-The 5:10 browser walkthrough was recorded separately from Git on commit `837fac0`, using synthetic local PostgreSQL and hosted-mode MiniLM. It shows two buyers, the bid controls, settlement, mock checkout, Ask Relay, and seller drafting with apply and undo.
+[Play the 5:10 browser walkthrough (MP4)](artifacts/relay-demo.mp4). The walkthrough was recorded on commit `837fac0` using fictional accounts, a local PostgreSQL database, and MiniLM running locally. It shows two buyers, the bid controls, settlement, mock checkout, Ask Relay, and seller drafting with apply and undo. The recording predates the current seller auction publication release.
 
 ## Run the demo
 
