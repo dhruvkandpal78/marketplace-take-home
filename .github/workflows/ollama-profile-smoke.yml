@@ -78,7 +78,7 @@ jobs:
           console.log('conflicting source values: rejected');
           const inventory = await post('seller-inventory', {}, signup.cookie);
           assert.equal(inventory.status, 200);
-          assert.deepEqual(inventory.data, []);
+          assert.deepEqual(inventory.data.listings, []);
           console.log('warm generated drafts:', generated, '/', cases.length, '; no listing writes');
           assert.ok(generated >= 2, 'Real Ollama profile should generate at least two distinct validated descriptions');
           JS
