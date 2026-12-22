@@ -55,7 +55,7 @@ DEMO=yes DATABASE_URL=postgres://market@127.0.0.1:5668/market_demo npm run demo:
 
 ## Verification
 
-Stop the demo first. On the native Linux prerequisites, run `npm run verify` after `npm ci`. It builds Next.js and runs the HTTP regression suite against a disposable PostgreSQL cluster. It covers equal bids, increments, post-lock expiry, anti-sniping, reserve and settlement, idempotent replay, stock races, and SSE. For browser, model, and environment-specific results, see [verification notes](docs/VERIFICATION.md).
+Stop the demo first. On the native Linux prerequisites, run `npm run verify` after `npm ci`. It builds Next.js and runs the HTTP regression suite against a disposable PostgreSQL cluster. It covers equal bids, increments, post-lock expiry, anti-sniping, reserve and settlement, idempotent replay, stock races, and SSE. The worker regression injects a failed winner-order insert to check rollback, settlement of a later lot, and retry. For browser, model, and environment-specific results, see [verification notes](docs/VERIFICATION.md).
 
 ## Try seller drafting
 
@@ -76,7 +76,7 @@ Native AI is opt-in: Qwen2.5 1.5B writes a short description with cited source I
 - **Next.js** serves the storefront, role dashboards and HTTP API. A shared SSE stream sends public inventory and database time. Buyers see live bid changes and a countdown based on that time.
 - **PostgreSQL** stores users and sessions, listings and auction terms, bids and idempotency receipts, and orders. The browser holds the cart. Checkout locks listings in a consistent order and commits all lines together.
 - **Bidding** locks the listing with `SELECT FOR UPDATE` and reads database time after the lock. The first bid must meet the floor; later bids must reach the current high plus the increment. Equal competing bids yield one acceptance. The database also enforces unique amounts per auction.
-- **Settlement** runs in a separate worker and takes the same listing lock. It rechecks the deadline and reserve, then atomically records the result and claims stock for a qualifying winner. The API rejects late bids even if the worker is stopped.
+- **Settlement** runs in a separate worker and takes the same listing lock. It rechecks the deadline and reserve, then atomically records the result and claims stock for a qualifying winner. Each lot settles in its own transaction. The worker scans past failed lots and pauses for five seconds before rescanning after a pass with failures. The API rejects late bids even if the worker is stopped.
 
 See the [implementation guide](docs/IMPLEMENTATION.md) and [schema](schema.sql) for tables, API routes and transaction details. [Artwork provenance](docs/ARTWORK.md) covers the synthetic images.
 
