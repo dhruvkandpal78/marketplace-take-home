@@ -4,7 +4,7 @@ A Next.js and PostgreSQL marketplace for fixed-price listings, live auctions, Bu
 
 [Reviewer checklist](docs/SUBMISSION.md) · [Live Render demo](https://relay-marketplace-demo.onrender.com/) · [Hosted verification and releases](docs/RENDER_DEMO.md)
 
-The 5:57 browser walkthrough is a separate submission item. It shows two buyers, a seller, and auction settlement. The video is delivered separately from Git.
+The 5:10 browser walkthrough was recorded separately from Git on commit `837fac0`, using synthetic local PostgreSQL and hosted-mode MiniLM. It shows two buyers, the bid controls, settlement, mock checkout, Ask Relay, and seller drafting with apply and undo.
 
 ## Run the demo
 
@@ -19,7 +19,7 @@ docker compose up --build
 
 Open [Relay on localhost](http://127.0.0.1:3000). Compose starts PostgreSQL, seeds after the database is healthy, then starts the web app and settlement worker. The standard flow runs without a model. Use `docker compose down` to stop it and keep the demo database. The database uses trust authentication on the private Compose network. Use synthetic data only.
 
-The [Compose smoke workflow](https://github.com/dhruvkandpal78/marketplace-take-home/actions/workflows/compose-smoke.yml?query=branch%3Acandidate%2Freviewer-readiness) records Linux CI results. macOS and Windows Docker Desktop are outside that check.
+The [Compose smoke workflow](https://github.com/dhruvkandpal78/marketplace-take-home/actions/workflows/compose-smoke.yml) checks Linux setup, then uses the public HTTP API to replay a bid receipt, reject an equal and a late bid, and observe the running worker create an unpaid win. The disposable auction uses its real three-minute seed deadline, including any anti-sniping extension. See the [successful Ubuntu Compose run](https://github.com/dhruvkandpal78/marketplace-take-home/actions/runs/50981317973). macOS and Windows Docker Desktop are outside this check.
 
 ### Native Linux
 
