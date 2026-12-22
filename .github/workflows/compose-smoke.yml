@@ -1,0 +1,65 @@
+name: Compose smoke
+
+on:
+  push:
+    branches: [candidate/reviewer-readiness]
+
+permissions: {}
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: relay-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out the public candidate
+        run: |
+          git init
+          git remote add origin https://github.com/dhruvkandpal78/marketplace-take-home.git
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Build and start the demo
+        run: |
+          docker compose version
+          docker compose up --build -d
+      - name: Verify health, home, catalogue, and seed
+        run: |
+          origin=http://127.0.0.1:3000
+          for attempt in {1..60}; do
+            if curl -fsS "$origin/healthz" | grep -qx ok &&
+               curl -fsS "$origin/api/snapshot" | jq -e '.rows | length > 0' >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS "$origin/healthz" | grep -qx ok
+          curl -fsS "$origin/" -o /tmp/relay-home.html
+          grep -q 'Relay gear market' /tmp/relay-home.html
+
+          curl -fsS "$origin/api/snapshot" | jq -e '
+            . as $snapshot | .rows as $items |
+            ($items | length >= 30) and
+            ($items | map(.category) | unique | length >= 4) and
+            ($items | any(.title == "Arc charger Air" and .floor == 10000 and .step == 500)) and
+            ($items | map(select(.kind != "fixed" and .outcome == null)
+              | (.ends[0:19] + "Z" | fromdateiso8601)) |
+              map(select(. > ($snapshot.now[0:19] + "Z" | fromdateiso8601)
+                and . <= (($snapshot.now[0:19] + "Z" | fromdateiso8601) + 600))) |
+              length >= 3)
+          ' >/dev/null
+
+          roles=$(docker compose exec -T db psql -X -Atq -v ON_ERROR_STOP=1 \
+            -U market -d market_demo -c "select count(*) filter (where role='admin'), count(*) filter (where role='buyer') from users")
+          test "$roles" = '1|2'
+          docker compose ps --services --status running | grep -qx worker
+          echo 'Compose smoke passed: home, health, public catalogue, three short auctions, one admin, two buyers, and running worker.'
+      - name: Show service status after a failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=80 web seed worker
+      - name: Remove the disposable stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans
