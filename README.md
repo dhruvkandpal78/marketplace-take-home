@@ -59,7 +59,7 @@ Stop the demo first. On the native Linux prerequisites, run `npm run verify` aft
 
 ## Try seller drafting
 
-From **Account → Sign in as a seller → New listing**, enter an item name and one fictional fact per line in **Draft from product notes**. For example, enter “Compact USB-C desk charger”, “Rated output: 65 W”, and “USB-C port” on separate lines. Review the evidence, then apply only selected fields. Undo preserves later manual edits. Review the form before saving a private draft. Fixed-price drafts can be published from the dashboard after a separate review.
+From **Account → Sign in as a seller → New listing**, enter an item name and one fictional fact per line in **Draft from product notes**. For example, enter “Compact USB-C desk charger”, “Rated output: 65 W”, and “USB-C port” on separate lines. Review the evidence, then apply only selected fields. Undo preserves later manual edits. Review the form before saving a private draft. Fixed-price, auction and hybrid drafts can be published from the dashboard after a separate review.
 
 ### Ask Relay
 

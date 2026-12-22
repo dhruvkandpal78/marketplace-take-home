@@ -265,6 +265,96 @@ const expiredDraft = await post(s, "save", {
 assert.equal(expiredDraft.status, 200);
 await tx((c) => settle(c, expiredDraft.data.id));
 assert.equal((await item(expiredDraft.data.id)).outcome, null);
+const publish = (seller, id, version = 1) =>
+  post(seller, "publish", { id, version }).then((r) => r.status);
+assert.equal(await publish(s, expiredDraft.data.id), 409);
+assert.equal(await publish(a, edit.id, 2), 403);
+assert.equal(await publish(shadowAuth.cookie, edit.id, 2), 404);
+assert.equal(await publish(s, edit.id), 409);
+assert.deepEqual(
+  (await Promise.all([publish(s, edit.id, 2), publish(s, edit.id, 2)])).sort(),
+  [200, 409],
+);
+const hybridRace = await Promise.all([
+  post(a, "checkout", {
+    cart: [{ id: edit.id, version: 3, price: fields.price }],
+  }),
+  post(b, "bid", { id: edit.id, amount: fields.floor }),
+]);
+assert.deepEqual(hybridRace.map((r) => r.status).sort(), [200, 409]);
+
+const auctionFields = { ...fields, kind: "auction", price: null };
+const saveAuction = async (fields) => {
+  const saved = await post(s, "save", { fields });
+  assert.equal(saved.status, 200);
+  return saved.data.id;
+};
+const auction = await saveAuction(auctionFields);
+assert.equal(await bid(a, auction, fields.floor), 409);
+assert.equal(await publish(s, auction), 200);
+assert.equal(await bid(a, auction, fields.floor), 200);
+const scheduled = await saveAuction({
+  ...auctionFields,
+  starts: new Date(Date.now() + 60000).toISOString(),
+});
+assert.equal(await publish(s, scheduled), 200);
+assert.equal(await bid(a, scheduled, fields.floor), 409);
+
+const waiting = await saveAuction(auctionFields);
+const publisherLock = await pool.connect();
+try {
+  await publisherLock.query("begin");
+  await publisherLock.query("select id from items where id=$1 for update", [
+    waiting,
+  ]);
+  const publication = publish(s, waiting);
+  let queued;
+  for (let i = 0; i < 50 && !queued; i++) {
+    await sleep(20);
+    ({
+      rows: [{ queued }],
+    } = await publisherLock.query(
+      "select exists(select 1 from pg_stat_activity where wait_event_type='Lock' and query like '%owner=$2 for update') as queued",
+    ));
+  }
+  assert.ok(queued, "Publish must wait on the item row");
+  await publisherLock.query(
+    "update items set ends=clock_timestamp() where id=$1",
+    [waiting],
+  );
+  await publisherLock.query("commit");
+  assert.equal(await publication, 409);
+  assert.equal((await item(waiting)).demo_private, true);
+} finally {
+  await publisherLock.query("rollback");
+  publisherLock.release();
+}
+
+await pool.query(
+  "update items set ends=now()-interval '1 second' where id=any($1::int[])",
+  [[auction, edit.id]],
+);
+await sleep(1400);
+assert.equal((await item(auction)).outcome, "sold");
+assert.equal((await item(auction)).stock, 0);
+assert.equal(
+  (await item(edit.id)).outcome,
+  hybridRace[0].status === 200 ? "bought" : "sold",
+);
+assert.equal((await item(edit.id)).stock, 0);
+assert.equal(
+  (
+    await pool.query(
+      "select count(*)::int as total from orders where item=any($1::int[])",
+      [[auction, edit.id]],
+    )
+  ).rows[0].total,
+  2,
+);
+assert.equal((await item(expiredDraft.data.id)).outcome, null);
+console.log(
+  "PASS auction publication ownership, concurrency, post-lock clock, hybrid race and settlement",
+);
 const publicAuction = await lot(600, "hybrid");
 assert.equal(await bid(a, publicAuction, 10000), 200);
 assert.equal(

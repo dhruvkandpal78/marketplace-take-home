@@ -311,34 +311,32 @@ export default function Editor({
       >
         {isPublic ? "Save listing" : "Save private draft"}
       </button>
-      {initial.demo_private &&
-        (f.kind === "fixed" ? (
-          <div>
-            <p id="publication-warning">
-              Publishing makes the saved listing visible to anyone on the public
-              marketplace. Use fictional details only.
-            </p>
-            {hasUnsavedChanges && <p>Save your changes before publishing.</p>}
-            <button
-              aria-describedby="publication-warning"
-              disabled={pending || hasUnsavedChanges}
-              onClick={() =>
-                run(
-                  "publish",
-                  { id: initial.id, version: initial.version },
-                  published,
-                )
-              }
-            >
-              Publish listing
-            </button>
-          </div>
-        ) : (
-          <p>
-            Auction and Auction + Buy Now drafts stay private. Save as fixed
-            price to publish.
+      {initial.demo_private && (
+        <div>
+          <p id="publication-warning">
+            Publishing makes the saved listing visible to anyone on the public
+            marketplace. Use fictional details only.
+            {initial.kind !== "fixed" &&
+              " The auction schedule and accepted bids will be public. Buyers can bid once the auction starts."}
+            {initial.kind === "hybrid" &&
+              " Buyers can also use Buy Now while the auction is live and before the first bid."}
           </p>
-        ))}
+          {hasUnsavedChanges && <p>Save your changes before publishing.</p>}
+          <button
+            aria-describedby="publication-warning"
+            disabled={pending || hasUnsavedChanges}
+            onClick={() =>
+              run(
+                "publish",
+                { id: initial.id, version: initial.version },
+                published,
+              )
+            }
+          >
+            Publish listing
+          </button>
+        </div>
+      )}
     </section>
   );
 }
