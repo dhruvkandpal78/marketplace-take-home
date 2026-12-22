@@ -1,0 +1,87 @@
+name: Optional Ollama profile smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [candidate/ollama-profile-verification]
+
+permissions: {}
+
+jobs:
+  ollama:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: relay-ollama-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out exact public commit
+        run: |
+          git init
+          git remote add origin https://github.com/dhruvkandpal78/marketplace-take-home.git
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Start the documented optional Ollama profile
+        run: |
+          docker compose --profile ai up --build -d
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:3000/healthz | grep -qx ok &&
+              docker compose exec -T ollama ollama list >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/healthz | grep -qx ok
+          docker compose exec -T ollama ollama --version
+          docker compose exec -T ollama ollama pull qwen2.5:1.5b
+          docker compose exec -T ollama ollama list
+          docker compose exec -T ollama ollama run qwen2.5:1.5b 'Reply with OK.'
+      - name: Exercise the real Ollama provider through the seller API
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base = 'http://127.0.0.1:3000';
+          async function post(action, body, cookie = '') {
+            const start = performance.now();
+            const r = await fetch(base + '/api/' + action, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Cookie: cookie },
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(60000)
+            });
+            return { status: r.status, data: await r.json(), cookie: r.headers.get('set-cookie')?.split(';')[0], ms: Math.round(performance.now() - start) };
+          }
+          const signup = await post('signup', { email: 'ollama-ci-seller@demo.test', password: 'SyntheticCI-Only-9!', role: 'seller' });
+          assert.equal(signup.status, 200);
+          assert.ok(signup.cookie);
+          const cases = [
+            ['lamp', 'Pebble desk lamp\na frosted glass shade\na brass base', ['frosted glass shade','brass base']],
+            ['charger', 'Compact desk charger\nRated output: 65 W\nConnector: USB-C\nFinish: matte black', ['65 W','USB-C']],
+            ['headphones', 'Juniper headphones\na detachable braided cable\na padded headband\nConnector: 3.5 mm', ['detachable braided cable','padded headband']]
+          ];
+          let generated = 0;
+          for (const [name, notes, facts] of cases) {
+            const result = await post('draft', { notes }, signup.cookie);
+            assert.equal(result.status, 200, name);
+            const d = result.data;
+            assert.ok(['generated', 'source-only'].includes(d.descriptionMode), name);
+            assert.ok(d.refs.length >= 2);
+            for (const ref of d.refs) assert.equal(ref.quote, notes.split('\n')[ref.line - 1]);
+            if (d.descriptionMode === 'generated') {
+              assert.equal(d.model, 'qwen2.5:1.5b');
+              for (const fact of facts) assert.ok(d.values.description.includes(fact), name + ': missing ' + fact);
+              generated++;
+            } else {
+              assert.equal(d.model, undefined);
+            }
+            console.log(name, result.ms + ' ms', d.descriptionMode, d.values.description);
+          }
+          const conflict = await post('draft', { notes: 'Desk charger\nRated output: 65 W\nRated output: 100 W' }, signup.cookie);
+          assert.equal(conflict.status, 422);
+          console.log('conflicting source values: rejected');
+          const inventory = await post('seller-inventory', {}, signup.cookie);
+          assert.equal(inventory.status, 200);
+          assert.deepEqual(inventory.data, []);
+          console.log('warm generated drafts:', generated, '/', cases.length, '; no listing writes');
+          assert.ok(generated >= 2, 'Real Ollama profile should generate at least two distinct validated descriptions');
+          JS
+      - name: Remove disposable stack
+        if: always()
+        run: docker compose --profile ai down --volumes --remove-orphans
