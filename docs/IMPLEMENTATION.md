@@ -16,6 +16,8 @@ flowchart LR
 
 Next.js owns the page and API so this small app has one TypeScript build instead of separate React and API deployments. This trades independent frontend/backend scaling for a simpler reviewer setup. The separate worker closes auctions even when every browser is gone. We use PostgreSQL row locks rather than browser state or a process lock so multiple requests and the worker make decisions against the same committed inventory. SQLite could serialize writes, but item-scoped PostgreSQL locks better represent two concurrent bidders while allowing unrelated items to continue. SSE is one-way and the browser submits ordinary HTTP mutations, so WebSockets are unnecessary here. One shared snapshot read, not one query per viewer, drives updates. Its full snapshots are a simplicity trade-off for this small seeded catalogue.
 
+The API entry point at `pages/api/[action].ts` handles request checks, session lookup, dispatch, and shared error responses. The modules in `lib/api/` handle authentication, catalogue snapshots and SSE, buyer commerce, seller listings, and listing AI. The marketplace page owns navigation and state. `components/ProductDetails.tsx` renders the gallery, variants and specs, and `components/OrderList.tsx` renders orders and wins.
+
 ## Schema and invariants
 
 ```mermaid

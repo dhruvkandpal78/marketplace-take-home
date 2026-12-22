@@ -54,7 +54,13 @@ try {
   await p.getByRole("button", { name: "Check compatibility" }).click();
   await p.getByText("The listing doesn’t confirm that detail.").waitFor();
   await p.keyboard.press("Escape");
-  await p.locator("input[type=number]").fill("100");
+  const bid = p.locator("#bid-amount");
+  const minimum = await bid.getAttribute("placeholder");
+  await bid.fill(minimum);
+  await p.getByRole("button", { name: "Increase bid" }).click();
+  assert.ok(Number(await bid.inputValue()) > Number(minimum));
+  await bid.press("ArrowDown");
+  assert.equal(await bid.inputValue(), minimum);
   await p.getByText("Place bid").click();
   await p.getByText("Bid accepted").waitFor();
   await fits();
