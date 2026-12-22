@@ -11,7 +11,7 @@ The original assessment prioritizes a working slice over optional breadth. Revie
 | AI: seller | Follow [Try seller drafting](../README.md#try-seller-drafting) from **Account → Sign in as a seller → New listing**. Check the hosted MiniLM label and exact notes, keep a populated field unchecked, apply a selected field, then undo. If you save, use **Save private draft** after review. See [Verification](VERIFICATION.md#seller-drafting) for model-off and retry checks. |
 | Ask Relay | The **fresh local seed** of **Loop headphones Max** includes a detachable cable. Prepare the pinned weights and run `bash local.sh ask-hosted` to check the quote and model label. The public listing says “Padded wired over-ear set · Edition 7”, so “Can I remove the cord?” returns **Unknown**. On the verified public release, ask “Is this a wired headset?” and expect **Yes**, the exact seller quote, and the `all-MiniLM-L6-v2` label. A Bluetooth question returns **Unknown**. See the [Render runbook](RENDER_DEMO.md). |
 | Setup and design | [README](../README.md) explains the Linux script, synthetic accounts, optional Compose profile, AI setup, trade-offs and verification. [Implementation guide](IMPLEMENTATION.md) maps the actual schema and transaction decisions. |
-| Recording | Submit the actual private browser recording separately from Git. It uses multiple buyer sessions, a seller session, actual local Qwen, real settlement time and no real payment. |
+| Recording | The separate 5:10 browser walkthrough uses commit `837fac0`, synthetic local PostgreSQL, and actual MiniLM in hosted mode. It shows both buyers, bid controls, real settlement, mock checkout, Ask Relay, and seller drafting with apply and undo. The video is delivered separately from Git. |
 
 ## Important limits
 
