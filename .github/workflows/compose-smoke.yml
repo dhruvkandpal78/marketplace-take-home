@@ -2,7 +2,9 @@ name: Compose smoke
 
 on:
   push:
-    branches: [candidate/reviewer-readiness]
+    branches: [main, candidate/compose-bid-settlement]
+  pull_request:
+    branches: [main]
 
 permissions: {}
 
@@ -13,7 +15,7 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: relay-smoke-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Check out the public candidate
+      - name: Check out the public commit
         run: |
           git init
           git remote add origin https://github.com/dhruvkandpal78/marketplace-take-home.git
@@ -55,6 +57,12 @@ jobs:
           test "$roles" = '1|2'
           docker compose ps --services --status running | grep -qx worker
           echo 'Compose smoke passed: home, health, public catalogue, three short auctions, one admin, two buyers, and running worker.'
+      - name: Verify HTTP bids and worker settlement
+        run: |
+          worker=$(docker compose ps -q worker)
+          test -n "$worker"
+          node tools/compose-bid-smoke.mjs
+          test "$(docker compose ps -q worker)" = "$worker"
       - name: Show service status after a failure
         if: failure()
         run: |
