@@ -22,7 +22,7 @@ export default function SellerLanding() {
             <p className="seller-eyebrow">Relay / Seller workspace</p>
             <h1>Sell on Relay</h1>
             <p className="seller-summary">
-              Save a private draft and publish a fixed-price listing when it’s ready.
+              Save a private draft and publish a listing when it’s ready.
             </p>
             <a className="seller-primary" href="/#seller">
               Sign in as a seller <span aria-hidden="true">→</span>
@@ -45,7 +45,10 @@ export default function SellerLanding() {
                 <span className="step-number" aria-hidden="true">2</span>
                 <div>
                   <strong>Set your price</strong>
-                  <p>Set a fixed price and quantity. Auction formats can be saved as private drafts.</p>
+                  <p>
+                    Set a fixed price and quantity, or configure an auction
+                    schedule and terms.
+                  </p>
                 </div>
               </li>
               <li>

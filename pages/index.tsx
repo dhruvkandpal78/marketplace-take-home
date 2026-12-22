@@ -1042,7 +1042,7 @@ export default function Home() {
               <h1>Seller dashboard</h1>
               <p>{user.email}</p>
               <p>
-                Save listings as private drafts. When a fictional fixed-price
+                Save listings as private drafts. When a fictional
                 listing is ready, open the draft and choose Publish listing.
               </p>
               <div className="account-actions">

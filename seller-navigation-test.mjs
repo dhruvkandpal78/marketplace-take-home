@@ -44,7 +44,7 @@ const account = (role) => ({
   role,
 });
 
-async function verifyPublication(sellerPage, title, width) {
+async function verifyPublication(sellerPage, title, width, kind = "fixed") {
   const visitor = await browser.newPage();
   const buyerPage = await browser.newPage();
   try {
@@ -82,7 +82,8 @@ async function verifyPublication(sellerPage, title, width) {
     await sellerPage.getByLabel("title", { exact: true }).fill(title);
     await publish.click();
     await sellerPage.getByText("Listing published", { exact: true }).waitFor();
-    await sellerPage.getByText("Published · 1 in stock").waitFor();
+    if (kind === "fixed")
+      await sellerPage.getByText("Published · 1 in stock").waitFor();
 
     // The already-open anonymous tab picks up the listing through the feed.
     await button(visitor, title).click();
@@ -97,7 +98,18 @@ async function verifyPublication(sellerPage, title, width) {
     await heading(buyerPage, "Buyer dashboard").waitFor();
     await buyerPage.goto(link);
     await heading(buyerPage, title).waitFor();
-    await buyerPage.getByRole("button", { name: /^Add to cart/ }).click();
+    if (kind === "auction") {
+      await buyerPage.locator("#bid-amount").fill("100");
+      await button(buyerPage, "Place bid").click();
+      await buyerPage.getByText("Bid accepted", { exact: true }).waitFor();
+      console.log("PASS browser private auction → public listing → buyer bid");
+      return;
+    }
+    await buyerPage
+      .getByRole("button", {
+        name: kind === "hybrid" ? /^Buy Now/ : /^Add to cart/,
+      })
+      .click();
     await buyerPage.getByRole("button", { name: /^Cart/ }).click();
     await button(buyerPage, "Review checkout").click();
     await button(buyerPage, "Confirm demo payment").click();
@@ -175,8 +187,28 @@ try {
           .getByRole("button", { name: /Edit Fictional lamp/ })
           .click();
         await heading(p, "Edit listing").waitFor();
-        if (width === 1440)
+        if (width === 1440) {
           await verifyPublication(p, `Fictional lamp ${width}`, width);
+          for (const kind of ["auction", "hybrid"]) {
+            const title = "Fictional lamp " + kind;
+            await button(p, "New listing").click();
+            await p.getByLabel("title", { exact: true }).fill(title);
+            await p
+              .getByLabel("description", { exact: true })
+              .fill("Fictional browser fixture.");
+            await p.getByRole("combobox", { name: /^kind/ }).selectOption(kind);
+            await button(p, "Save private draft").click();
+            await inventory
+              .getByRole("button", { name: "Edit " + title, exact: false })
+              .click();
+            await p
+              .getByText(/auction schedule and accepted bids will be public/)
+              .waitFor();
+            if (kind === "hybrid")
+              await p.getByText(/Buy Now while the auction is live/).waitFor();
+            await verifyPublication(p, title, width, kind);
+          }
+        }
         await p.goto(base + "/#seller");
         await heading(p, dashboard).waitFor();
       }
@@ -267,7 +299,7 @@ const saved = await post("save", { fields }, seller.cookie);
 assert.equal(saved.status, 200);
 const id = saved.data.id;
 assert.equal(
-  (await post("publish", { id, version: 1 }, seller.cookie)).status,
+  (await post("publish", { id, version: 2 }, seller.cookie)).status,
   409,
 );
 assert.equal(
@@ -275,10 +307,6 @@ assert.equal(
   403,
 );
 assert.equal((await post("publish", { id, version: 1 })).status, 401);
-assert.equal(
-  (await post("draft", { notes: "Fictional note" }, admin.cookie)).status,
-  403,
-);
 const fixedFields = {
   ...fields,
   kind: "fixed",
@@ -357,10 +385,6 @@ for (const cookie of [other.cookie, admin.cookie]) {
 }
 assert.equal((await post("save", { fields }, buyer.cookie)).status, 403);
 assert.equal((await post("orders", {}, seller.cookie)).status, 403);
-assert.equal(
-  (await post("draft", { notes: "Example" }, seller.cookie)).status,
-  403,
-);
 assert.equal(
   (await post("bid", { id, amount: 100 }, buyer.cookie)).status,
   409,

@@ -113,17 +113,38 @@ export async function publish(body: unknown, owner: number) {
       "Listing already published or changed. Reopen it and review the saved details.",
     );
     requireState(
-      item.kind === "fixed",
-      "Only fixed-price drafts can be published",
+      item.title.trim() && item.description.trim() && item.stock > 0,
+      "Add a title, description and stock before publishing",
+    );
+    const {
+      rows: [state],
+    } = await c.query(
+      `select starts < ends and ends > clock_timestamp() as open_schedule,
+        exists(select 1 from bids where auction_id=$1)
+          or exists(select 1 from orders where item=$1) as has_activity
+        from items where id=$1`,
+      [id],
     );
     requireState(
-      item.title.trim() &&
-        item.description.trim() &&
-        item.price > 0 &&
-        item.stock > 0 &&
-        !item.outcome,
-      "Add a title, description, price and stock before publishing",
+      !item.outcome && !state.has_activity,
+      "Listing has prior activity",
     );
+    if (item.kind === "fixed") {
+      requireState(item.price > 0, "Add a price before publishing");
+    } else {
+      requireState(
+        state.open_schedule,
+        "Set an auction end after its start and in the future",
+      );
+      requireState(
+        item.stock === 1 &&
+          item.floor > 0 &&
+          item.step > 0 &&
+          (item.reserve === 0 || item.reserve >= item.floor) &&
+          (item.kind === "auction" ? item.price === null : item.price > 0),
+        "Check auction quantity, starting price, increment, reserve and Buy Now price",
+      );
+    }
     return (
       await c.query(
         "update items set demo_private=false, version=version+1 where id=$1 returning id,version",
