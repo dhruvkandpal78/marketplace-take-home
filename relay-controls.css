@@ -146,3 +146,14 @@
     flex-direction: column;
   }
 }
+
+.relay-bid-amount {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.relay-bid-amount input {
+  flex: 1;
+  min-width: 0;
+}

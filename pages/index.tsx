@@ -44,6 +44,13 @@ type Order = {
 type Bid = { alias: string; amount_minor: number; placed: string };
 const money = (n) =>
   "₹" + (n / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const maxBidPaise = 2_000_000_000; // Bid API integer limit.
+function bidPaise(value: string) {
+  const text = value.trim();
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text)) return NaN;
+  const [rupees, fraction = ""] = text.split(".");
+  return Number(rupees) * 100 + Number(fraction.padEnd(2, "0"));
+}
 const price = (r) => (r.kind === "fixed" ? r.price : (r.high ?? r.floor));
 const end = (r) => Date.parse(r.ends);
 const loadSellerInventory = () => api("seller-inventory");
@@ -375,7 +382,28 @@ export default function Home() {
     !r.outcome &&
     r.stock > 0 &&
     (r.kind === "fixed" || (Date.parse(r.starts) <= now && end(r) > now));
-  const minimum = r && (r.high ? r.high + r.step : r.floor);
+  const minimum = r && (r.high === null ? r.floor : r.high + r.step);
+  const amountPaise = bidPaise(amount);
+  const bidError =
+    minimum > maxBidPaise
+      ? "The minimum exceeds Relay’s bid limit."
+      : !amount
+        ? ""
+        : Number.isNaN(amountPaise)
+          ? "Enter a rupee amount with up to two decimal places."
+          : amountPaise > maxBidPaise
+            ? `Enter a bid of ${money(maxBidPaise)} or less.`
+            : amountPaise < minimum
+              ? `Enter at least ${money(minimum)}.`
+              : "";
+  function steppedBid(direction: number) {
+    if (!Number.isFinite(amountPaise) || amountPaise < minimum) return minimum;
+    return Math.max(minimum, amountPaise + direction * r.step);
+  }
+  function stepBid(direction: number) {
+    const next = steppedBid(direction);
+    if (!pending && next <= maxBidPaise) set(String(next / 100));
+  }
   const shelf = useRef<HTMLDivElement>(null);
   function slide(direction: number) {
     const el = shelf.current;
@@ -1182,27 +1210,56 @@ export default function Home() {
               )}
               {buyer && active && r.kind !== "fixed" && (
                 <>
-                  <label>
+                  <label htmlFor="bid-amount">
                     Bid in ₹ · minimum {money(minimum)} · step {money(r.step)}
-                    <input
-                      type="number"
-                      step=".01"
-                      value={amount}
-                      placeholder={String(minimum / 100)}
-                      onChange={(e) => set(e.target.value)}
-                    />
                   </label>
+                  <div className="relay-bid-amount">
+                    <input
+                      id="bid-amount"
+                      inputMode="decimal"
+                      value={amount}
+                      disabled={pending}
+                      placeholder={String(minimum / 100)}
+                      aria-invalid={!!bidError}
+                      aria-describedby="bid-amount-feedback"
+                      onChange={(e) => set(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                          e.preventDefault();
+                          stepBid(e.key === "ArrowUp" ? 1 : -1);
+                        }
+                      }}
+                    />
+                    {[
+                      { direction: -1, label: "Decrease bid", glyph: "↓" },
+                      { direction: 1, label: "Increase bid", glyph: "↑" },
+                    ].map(({ direction, label, glyph }) => (
+                      <button
+                        key={direction}
+                        type="button"
+                        className="relay-control relay-secondary relay-compact relay-icon"
+                        aria-label={label}
+                        disabled={
+                          pending ||
+                          steppedBid(direction) > maxBidPaise ||
+                          steppedBid(direction) === amountPaise
+                        }
+                        onClick={() => stepBid(direction)}
+                      >
+                        {glyph}
+                      </button>
+                    ))}
+                  </div>
+                  <div id="bid-amount-feedback" aria-live="polite">
+                    {bidError}
+                  </div>
                   <button
-                    disabled={pending || !amount}
+                    disabled={pending || !amount || !!bidError}
                     onClick={() =>
-                      run(
-                        "bid",
-                        { id, amount: Math.round(+amount * 100) },
-                        () => {
-                          say("Bid accepted");
-                          set("");
-                        },
-                      )
+                      run("bid", { id, amount: amountPaise }, () => {
+                        say("Bid accepted");
+                        set("");
+                      })
                     }
                   >
                     Place bid

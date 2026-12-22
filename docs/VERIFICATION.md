@@ -83,3 +83,13 @@ The hosted-mode quality replay for `e281e2b` used six fictional note sets across
 | `9d15ee0bb3f99e04dfa99f200c7c2696f575ef11` | A normal draft and a repeat outside the five-second window both returned MiniLM. The 429 behavior was verified locally. |
 
 These live seller checks saved no listings. Reported times are individual observed API responses. They do not include a controlled Render performance comparison.
+
+### Final submission candidate
+
+A clean Linux checkout of seller candidate `4f12c562cb3cb3e594598b24a2fe756296849f52` with the bid fix passed `npm ci` and `npm run build` under Node 24. The fresh private database contained 46 public listings across 13 categories, one admin, two buyers, and three auctions ending within ten minutes.
+
+- The `local.sh test` HTTP suite passed. Equal bids queued behind the item lock produced one acceptance and one conflict. A qualifying late bid extended the deadline by 120 seconds. A request that waited past closing was rejected.
+- Chromium at 375 px exercised the listing bid controls with fictional ₹5 and ₹2.35 auctions. Both arrows and both keys honored each auction’s increment and floor. The browser blocked invalid precision and a bid over the API limit, preserved an amount when its minimum rose, and submitted an off-step ₹111.17 as 11,117 paise. The API rejected a bid that became stale in flight and an expired bid, with zero stored bids for the expired fixture.
+- All nine grounding checks and the `local.sh ask-hosted` and `local.sh seller-draft` suites passed with the pinned MiniLM assets. Buyer checks covered cited evidence, Unknown answers, and worker fallback. Seller checks covered exact source lines, field selection and undo, rate limiting, and manual private save with inference unavailable.
+
+These results are from loopback testing with disposable fixtures. The optional Ollama and Docker Compose paths were outside this pass. The separate recording was not reviewed during this pass.

@@ -34,6 +34,8 @@ The three synthetic accounts share the public demo password `counterpoint`. Use 
 
 Sort by Ending soon. The first three lots close 3, 6 and 9 minutes after the seed transaction starts. The first has a ₹105 reserve. A qualifying late bid adds two minutes. When Sold appears, open My wins and mock Pay Now. Try Arc charger Go and Field camera Air for a mixed cart before anyone bids on the camera. Use Account to choose a buyer or seller flow. Use the seeded admin for local seller review or create a fictional account in the selected role.
 
+In a listing’s bid field, use the arrow buttons or the Up and Down keys to adjust by that auction’s step. The first press on an empty amount fills the current minimum. You can also type a higher amount with up to two decimal places. If another bid raises the minimum while you type, Relay keeps your entry and shows the new minimum.
+
 **Fresh deadlines without erasing data.** While the demo is running, use one of the following commands from another terminal. Each adds 32 new items with new IDs and prints the first three IDs and deadlines. Find the batch under Newest. Names repeat. Existing users, orders, carts in open tabs, bids and deadlines are untouched. Normal startup skips seeding if users exist. The append path requires a confirmation flag, DEMO=yes and database market_demo.
 
 ```sh
