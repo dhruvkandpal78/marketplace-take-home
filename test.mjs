@@ -1,5 +1,5 @@
 import { seedRetail } from "./retail-seed.mjs";
-import { tx } from "./lib/db.mjs";
+import { settle, tx } from "./lib/db.mjs";
 import assert from "node:assert/strict";
 import { pool } from "./lib/db.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -28,6 +28,7 @@ const [a, b, s] = await Promise.all(
   ["maya", "leo", "studio"].map(async (name) => {
     const r = await post("", "login", {
       email: name + "@demo.test",
+      role: name === "studio" ? "seller" : "buyer",
       password: "counterpoint",
     });
     assert.equal(r.status, 200);
@@ -206,6 +207,45 @@ const fields = {
 assert.equal((await post(a, "save", { fields })).status, 403);
 const created = await post(s, "save", { fields });
 assert.equal(created.status, 200);
+assert.equal((await post("", "seller-inventory")).status, 401);
+assert.equal((await post(a, "seller-inventory")).status, 403);
+const inventory = await post(s, "seller-inventory");
+assert.equal(inventory.status, 200);
+assert.ok(
+  inventory.data.listings.some(
+    (row) =>
+      row.id === created.data.id &&
+      row.status === "Private draft" &&
+      !Object.hasOwn(row, "reserve"),
+  ),
+);
+const shadowEmail = "other-studio@demo.test";
+const shadow = await pool.query(
+  "insert into users(email,password,role) select $1,password,'admin' from users where email='studio@demo.test' returning id",
+  [shadowEmail],
+);
+const shadowAuth = await post("", "login", {
+  email: shadowEmail,
+  role: "seller",
+  password: "counterpoint",
+});
+assert.equal(shadowAuth.status, 200);
+assert.deepEqual(
+  (await post(shadowAuth.cookie, "seller-inventory")).data.listings,
+  [],
+);
+assert.equal(
+  (await post(shadowAuth.cookie, "edit", { id: created.data.id })).status,
+  404,
+);
+assert.equal(
+  (await post(s, "edit", { id: created.data.id })).data.owner !==
+    shadow.rows[0].id,
+  true,
+);
+console.log(
+  "PASS seller inventory isolates owners; buyer and guest are denied",
+);
 const edit = {
   id: created.data.id,
   version: 1,
@@ -213,10 +253,26 @@ const edit = {
 };
 assert.equal((await post(s, "save", edit)).status, 200);
 assert.equal((await post(s, "save", edit)).status, 409);
-assert.equal(await bid(a, edit.id, 10000), 200);
-assert.equal((await post(s, "save", { ...edit, version: 3 })).status, 409);
+assert.equal(await bid(a, edit.id, 10000), 409);
+assert.deepEqual((await post(a, "history", { id: edit.id })).data, []);
+const expiredDraft = await post(s, "save", {
+  fields: {
+    ...fields,
+    starts: new Date(Date.now() - 120000).toISOString(),
+    ends: new Date(Date.now() - 60000).toISOString(),
+  },
+});
+assert.equal(expiredDraft.status, 200);
+await tx((c) => settle(c, expiredDraft.data.id));
+assert.equal((await item(expiredDraft.data.id)).outcome, null);
+const publicAuction = await lot(600, "hybrid");
+assert.equal(await bid(a, publicAuction, 10000), 200);
 assert.equal(
-  (await post(a, "history", { id: edit.id })).data[0].buyer,
+  (await post(s, "save", { ...edit, id: publicAuction, version: 2 })).status,
+  409,
+);
+assert.equal(
+  (await post(a, "history", { id: publicAuction })).data[0].buyer,
   undefined,
 );
 const mail = "new" + Date.now() + "@demo.test";
@@ -304,6 +360,42 @@ const phone = retailRows.find(
 );
 const ask = (item, question) =>
   post(a, "check", { id: item.id, version: item.version, question });
+const headset =
+  retailRows.find((row) => row.title === "Loop headphones Max") ??
+  (
+    await pool.query("select id,version from items where title=$1", [
+      "Loop headphones Max",
+    ])
+  ).rows[0];
+const citedCord = await ask(headset, "Can I remove the cord?");
+assert.equal(citedCord.status, 200);
+assert.equal(citedCord.data.verdict, "Yes");
+assert.equal(
+  citedCord.data.evidence[0].quote,
+  "The headset comes with a detachable cable.",
+);
+assert.equal(citedCord.data.model, undefined);
+assert.equal(
+  (await ask(headset, "Does this support Bluetooth?")).data.verdict,
+  "Unknown",
+);
+assert.equal(
+  (
+    await ask(
+      { ...headset, version: headset.version + 1 },
+      "Can I remove the cord?",
+    )
+  ).status,
+  409,
+);
+assert.equal(
+  (await ask(await item(1), "Does it supply 45 W and support Bluetooth?")).data
+    .verdict,
+  "Unknown",
+);
+console.log(
+  "PASS Ask Relay answers with public evidence when the local model is offline",
+);
 const knownColor = await ask(overshirt, "What color is it?");
 assert.equal(knownColor.status, 200);
 assert.match(knownColor.data.reason, /Tobacco/);
@@ -311,11 +403,31 @@ assert.equal(knownColor.data.verdict, undefined);
 assert.equal(knownColor.data.evidence[0].label, "Listed color");
 const legacyColor = await item(1);
 const unknownColor = await ask(legacyColor, "Does it come in blue?");
-assert.equal(unknownColor.data.reason, "This listing doesn’t say.");
+assert.equal(unknownColor.status, 200);
+assert.ok(!unknownColor.data.evidence?.length);
+assert.match(unknownColor.data.reason, /doesn’t (?:say|confirm)/i);
 const fits = await ask(phone, "Recommend alternatives under ₹20000 with USB-C");
 assert.equal(fits.data.recommendations.length, 2);
 assert.match(fits.data.recommendations[0].title, /Midnight dual-camera/);
 assert.match(fits.data.recommendations[0].why, /USB-C/);
+const firstRecommendation = fits.data.recommendations[0].id;
+const { price: boundary } = (
+  await pool.query("select price from items where id=$1", [firstRecommendation])
+).rows[0];
+assert.ok(
+  !(await ask(phone, `Recommend alternatives under ₹${boundary / 100}`)).data
+    .recommendations,
+);
+assert.equal(
+  (await ask(phone, `Recommend alternatives up to ₹${boundary / 100}`)).data
+    .recommendations[0].id,
+  firstRecommendation,
+);
+assert.equal(
+  (await ask(phone, "Recommend alternatives with USB-C or HDMI")).data
+    .recommendations,
+  undefined,
+);
 const noMatch = await ask(phone, "Recommend alternatives under ₹500");
 assert.match(noMatch.data.reason, /couldn’t find/);
 assert.equal(
@@ -357,7 +469,7 @@ assert.match(
 );
 assert.match(
   (await ask(tote, "Will my laptop fit?")).data.reason,
-  /doesn’t say/,
+  /doesn’t (?:say|confirm)/,
 );
 assert.match((await ask(tote, "What is its capacity?")).data.reason, /14 L/);
 const sand = retailRows.find(

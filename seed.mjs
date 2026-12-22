@@ -76,14 +76,14 @@ await tx(async (c) => {
 values((select id from users where email='studio@demo.test'),$1,$2,$3,$4,$5,$6,$7,$8,now()-interval '1 hour',now()+$9*interval '1 minute',$10,500,$11) returning id,ends`,
       [
         title,
-        [
-          "Compact desk power adapter",
-          "Padded wired over-ear set",
-          "Interchangeable lens body only",
-          "Low-profile wired board",
-        ][k] +
-          " · Edition " +
-          (1 + (i >> 2)),
+        title === "Loop headphones Max"
+          ? "Padded wired over-ear headset. The headset comes with a detachable cable."
+          : [
+              "Compact desk power adapter",
+              "Padded wired over-ear set",
+              "Interchangeable lens body only",
+              "Low-profile wired board",
+            ][k] + " · Edition " + (1 + (i >> 2)),
         category,
         "desk, gear",
         specs,

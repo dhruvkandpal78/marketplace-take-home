@@ -4,8 +4,10 @@ import {
   alternatives,
   listingFact,
 } from "../../lib/shop-evidence.mjs";
-import { save } from "../../lib/editor";
+import { publish, save } from "../../lib/editor";
 import { evidence, check } from "../../lib/ai";
+import { SellerNotesError } from "../../lib/seller-draft.mjs";
+import { hasComparison } from "../../lib/buyer-grounding.mjs";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   pool,
@@ -24,6 +26,7 @@ const integer = z.number().int().positive().max(2000000000);
 const credentials = z.strictObject({
   email: z.email().max(150).toLowerCase(),
   password: z.string().min(8).max(100),
+  role: z.enum(["buyer", "seller"]).default("buyer"),
 });
 const hosted = process.env.RELAY_HOSTED_DEMO === "yes";
 let authWindow = 0;
@@ -38,31 +41,68 @@ function authAllowed() {
   }
   return ++authAttempts <= 48;
 }
+const sellerDraftCooldowns = new Map<number, number>();
+const sellerDraftInterval = 5000;
+
+class SellerDraftCooldown extends Error {
+  constructor(readonly seconds: number) {
+    super(`Try drafting again in ${seconds} ${seconds === 1 ? "second" : "seconds"}, or keep editing manually.`);
+  }
+}
+
+function reserveSellerDraft(sellerId: number) {
+  const now = Date.now();
+  const current = sellerDraftCooldowns.get(sellerId);
+  if (current > now)
+    throw new SellerDraftCooldown(Math.ceil((current - now) / 1000));
+
+  const until = now + sellerDraftInterval;
+  sellerDraftCooldowns.set(sellerId, until);
+  setTimeout(() => {
+    if (sellerDraftCooldowns.get(sellerId) === until)
+      sellerDraftCooldowns.delete(sellerId);
+  }, sellerDraftInterval).unref();
+}
+
 const clients = new Set<NextApiResponse>();
 let latest: any,
   requested = 0;
-let busy = false;
-async function broadcast() {
-  if (busy || (!clients.size && Date.now() - requested > 3000)) return;
-  busy = true;
-  try {
-    const { rows } =
-      await pool.query(`select id,title,description,tags,specs,category,kind,price,stock,starts,ends,floor,step,outcome,version,
-(select max(amount_minor) from bids where auction_id=i.id) as high from items i order by id desc`);
-    const now = (await pool.query("select clock_timestamp() t")).rows[0].t;
-    latest = { rows, now };
-    const frame = "data: " + JSON.stringify({ rows, now }) + "\n\n";
-    for (const res of clients)
-      if (res.writableNeedDrain) {
-        clients.delete(res);
-        res.end();
-      } else res.write(frame);
-  } catch {
-    for (const res of clients) res.end();
-    clients.clear();
-  } finally {
-    busy = false;
-  }
+let revision = 0;
+let refreshing: Promise<void> | undefined;
+function invalidateCatalogue() {
+  revision++;
+  latest = undefined;
+}
+function broadcast(): Promise<void> | undefined {
+  if (refreshing) return refreshing;
+  if (!clients.size && Date.now() - requested > 3000) return;
+  refreshing = (async () => {
+    try {
+      // Retry if a seller committed while the catalogue query was in flight.
+      let frameRevision: number;
+      do {
+        frameRevision = revision;
+        const { rows } =
+          await pool.query(`select id,title,description,tags,specs,category,kind,price,stock,starts,ends,floor,step,outcome,version,
+exists(select 1 from users where id=i.owner and role='admin' and email='studio@demo.test') as studio,
+(select max(amount_minor) from bids where auction_id=i.id) as high from items i where not demo_private order by id desc`);
+        const now = (await pool.query("select clock_timestamp() t")).rows[0].t;
+        if (frameRevision === revision) latest = { rows, now };
+      } while (frameRevision !== revision);
+      const frame = "data: " + JSON.stringify(latest) + "\n\n";
+      for (const res of clients)
+        if (res.writableNeedDrain) {
+          clients.delete(res);
+          res.end();
+        } else res.write(frame);
+    } catch {
+      for (const res of clients) res.end();
+      clients.clear();
+    } finally {
+      refreshing = undefined;
+    }
+  })();
+  return refreshing;
 }
 setInterval(broadcast, 650).unref();
 export const config = {
@@ -100,24 +140,61 @@ export default async function handler(
     const b = req.body;
     const token = digest(req.cookies.session || "");
     if (a === "login" || a === "signup") {
-      const { email, password } = credentials.parse(b);
+      const { email, password, role } = credentials.parse(b);
       if (hosted && a === "signup" && !email.endsWith("@demo.test"))
-        return res.status(400).json({ error: "This demo uses fictional accounts. Sign up with a unique @demo.test address and a password you do not use elsewhere." });
+        return res.status(400).json({
+          error:
+            "This demo uses fictional accounts. Sign up with a unique @demo.test address and a password you do not use elsewhere.",
+        });
       if (hosted && !authAllowed()) {
         res.setHeader("Retry-After", "60");
-        return res.status(429).json({ error: "Too many demo sign-in attempts. Try again in a minute." });
+        return res.status(429).json({
+          error: "Too many demo sign-in attempts. Try again in a minute.",
+        });
       }
       const raw = randomBytes(32).toString("hex");
       const actor = await tx(async (c: any) => {
-        const u = (
-          a === "signup"
-            ? await c.query(
-                "insert into users(email,password) values($1,$2) returning *",
-                [email, hash(password)],
-              )
-            : await c.query("select * from users where email=$1", [email])
-        ).rows[0];
-        requireState(u && matches(password, u.password), "Invalid credentials");
+        let u;
+        if (a === "signup") {
+          if (hosted) {
+            await c.query("select pg_advisory_xact_lock(183349)");
+            const { rows } = await c.query(
+              "select count(*)::int as total from users",
+            );
+            requireState(
+              rows[0].total < 500,
+              "The demo has reached its account limit",
+            );
+          }
+          u = (
+            await c.query(
+              "insert into users(email,password,role) values($1,$2,$3) returning id,role",
+              [email, hash(password), role],
+            )
+          ).rows[0];
+        } else {
+          u = (await c.query("select * from users where email=$1", [email]))
+            .rows[0];
+          requireState(
+            u && matches(password, u.password),
+            "Invalid credentials",
+          );
+          const accountRole = u.role === "admin" ? "seller" : u.role;
+          if (accountRole !== role)
+            throw Object.assign(
+              new Error(
+                `This is a ${accountRole} account. Sign in as a ${accountRole}.`,
+              ),
+              { status: 403 },
+            );
+        }
+        if (hosted) {
+          await c.query("select id from users where id=$1 for update", [u.id]);
+          await c.query(
+            "delete from sessions where uid=$1 and (expires<=now() or token in (select token from sessions where uid=$1 order by expires desc, token offset 9))",
+            [u.id],
+          );
+        }
         await c.query("insert into sessions(token,uid) values($1,$2)", [
           digest(raw),
           u.id,
@@ -126,7 +203,9 @@ export default async function handler(
       });
       res.setHeader(
         "Set-Cookie",
-        "session=" + raw + "; Path=/; HttpOnly; SameSite=Strict" +
+        "session=" +
+          raw +
+          "; Path=/; HttpOnly; SameSite=Strict" +
           (process.env.RELAY_HOSTED_DEMO === "yes" ? "; Secure" : ""),
       );
       return res.json(actor);
@@ -140,7 +219,7 @@ export default async function handler(
       return res.json(
         (
           await pool.query(
-            "select dense_rank() over(order by first_bid) alias,amount_minor,placed from (select min(id) over(partition by buyer) first_bid,amount_minor,placed from bids where auction_id=$1) history order by amount_minor desc limit 30",
+            "select dense_rank() over(order by first_bid) alias,amount_minor,placed from (select min(id) over(partition by buyer) first_bid,amount_minor,placed from bids where auction_id=$1 and exists(select 1 from items where id=$1 and not demo_private)) history order by amount_minor desc limit 30",
             [integer.parse(b.id)],
           )
         ).rows,
@@ -151,28 +230,62 @@ export default async function handler(
         [token],
       )
     ).rows[0];
-    if (a === "me") return res.json(u || {});
+    if (a === "me")
+      return res.json(u ?? {});
     if (!u) return res.status(401).json({ error: "Sign in first" });
-    // seller routes
-    if (a === "save" || a === "draft" || a === "edit") {
-      if (u.role !== "admin")
+    // Return only this seller's own inventory. Never enumerate other sellers' items here.
+    if (a === "seller-inventory") {
+      if (u.role !== "admin" && u.role !== "seller")
         return res.status(403).json({ error: "Seller only" });
-      if (a === "save") return res.json(await save(b, u.id));
-      if (a === "edit")
-        return res.json(
-          (
-            await pool.query("select * from items where owner=$1 and id=$2", [
-              u.id,
-              integer.parse(b.id),
-            ])
-          ).rows[0] || {},
+      const { rows } = await pool.query(
+        `select id,title,category,kind,stock,
+          case when demo_private then 'Private draft'
+            when outcome is not null then outcome
+            when stock=0 then 'Out of stock'
+            when kind='fixed' then 'Published · ' || stock::text || ' in stock'
+            when starts>now() then 'Scheduled'
+            when ends<=now() then 'Closing'
+            else 'Live'
+          end as status
+          from items where owner=$1 order by id desc limit 60`,
+        [u.id],
+      );
+      return res.json({ listings: rows });
+    }
+    // seller routes
+    if (a === "save" || a === "publish" || a === "draft" || a === "edit") {
+      if (u.role !== "admin" && u.role !== "seller")
+        return res.status(403).json({ error: "Seller only" });
+      if (a === "save" || a === "publish") {
+        const listing =
+          a === "publish"
+            ? await publish(b, u.id)
+            : await save(b, u.id, hosted && u.role === "seller");
+        invalidateCatalogue();
+        void broadcast();
+        return res.json(listing);
+      }
+      if (a === "edit") {
+        const { rows } = await pool.query(
+          "select * from items where owner=$1 and id=$2",
+          [u.id, integer.parse(b.id)],
         );
-      const notes = z.string().min(4).max(1200).parse(b.notes);
+        if (!rows[0])
+          return res.status(404).json({ error: "Listing not found" });
+        return res.json(rows[0]);
+      }
+      const notes = z.string().max(1200).parse(b.notes);
       try {
-        return res.json(await evidence(notes));
-      } catch {
+        return res.json(await evidence(notes, () => reserveSellerDraft(u.id)));
+      } catch (failure) {
+        if (failure instanceof SellerDraftCooldown) {
+          res.setHeader("Retry-After", failure.seconds);
+          return res.status(429).json({ error: failure.message });
+        }
+        if (failure instanceof SellerNotesError)
+          return res.status(422).json({ error: failure.message });
         return res.status(503).json({
-          error: "Model unavailable or unsupported evidence. Edit manually.",
+          error: "Drafting is temporarily unavailable. Try again or keep editing manually.",
         });
       }
     }
@@ -180,23 +293,37 @@ export default async function handler(
       const question = z.string().trim().min(1).max(150).parse(b.question);
       const item = (
         await pool.query(
-          "select id,title,category,kind,stock,specs,description,version, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1",
+          "select id,title,category,kind,stock,specs,description,version,owner, exists(select 1 from users where id=items.owner and role='admin' and email='studio@demo.test') as studio, (stock>0 and outcome is null and (kind='fixed' or (starts<=now() and ends>now()))) as available from items where id=$1 and not demo_private",
           [integer.parse(b.id)],
         )
       ).rows[0];
       requireState(item && item.version === b.version, "Refresh listing");
+      const fresh = async () =>
+        (
+          await pool.query(
+            "select 1 from items where id=$1 and version=$2 and not demo_private",
+            [item.id, item.version],
+          )
+        ).rowCount;
+      const changed = {
+        reason: "The listing changed. Ask again for current details.",
+      };
       try {
         if (alternativeRequest(question)) {
           const { rows } = await pool.query(
-            "select id,title,category,kind,price,stock,outcome,specs from items where category=$1 and kind='fixed' and stock>0 and outcome is null",
+            "select id,title,category,kind,price,stock,outcome,specs from items where not demo_private and category=$1 and kind='fixed' and stock>0 and outcome is null",
             [item.category],
           );
-          return res.json(alternatives(question, item, rows));
+          return res.json(
+            (await fresh()) ? alternatives(question, item, rows) : changed,
+          );
         }
         // Numeric watt requirements and explicit connector names remain compatibility checks.
-        const isRequirement =
-          /\d\s*w(?:atts?)?\b|\b(?:USB-C|USB-A|HDMI|3\.5 mm)\b/i.test(question);
-        const selected = variants[item.title as keyof typeof variants];
+        const isRequirement = hasComparison(question);
+        const selected =
+          item.studio && Object.hasOwn(variants, item.title)
+            ? variants[item.title as keyof typeof variants]
+            : undefined;
         if (
           item.kind === "fixed" &&
           selected &&
@@ -207,8 +334,8 @@ export default async function handler(
             ([, value]) => value.family === selected.family,
           );
           const { rows } = await pool.query(
-            "select title,stock,outcome,specs from items where title=any($1::text[]) and category=$2 and kind='fixed'",
-            [family.map(([title]) => title), item.category],
+            "select title,stock,outcome,specs from items where not demo_private and title=any($1::text[]) and category=$2 and owner=$3 and kind='fixed'",
+            [family.map(([title]) => title), item.category, item.owner],
           );
           item.variants = family.flatMap(([title, variant]) => {
             const matches = rows.filter(
@@ -226,25 +353,16 @@ export default async function handler(
               : [];
           });
         }
-        const result =
-          (!isRequirement && listingFact(question, item)) ||
-          (await check(question, item));
-        if (
-          !(
-            await pool.query("select 1 from items where id=$1 and version=$2", [
-              item.id,
-              item.version,
-            ])
-          ).rowCount
-        )
-          return res.json({
-            reason: "The listing changed. Ask again for current details.",
-          });
-        return res.json(result);
+        const direct = !isRequirement ? listingFact(question, item) : undefined;
+        const result = direct?.evidence?.length
+          ? direct
+          : await check(question, item);
+        return res.json((await fresh()) ? result : changed);
       } catch {
-        return res
-          .status(503)
-          .json({ error: "Local model unavailable. Check specs manually." });
+        return res.status(503).json({
+          error:
+            "Listing evidence is temporarily unavailable. Try again shortly.",
+        });
       }
     }
     if (u.role !== "buyer")
@@ -271,6 +389,7 @@ export default async function handler(
           select amount_minor from bids where auction_id = i.id
           order by amount_minor desc limit 1
         ) highest
+        where not i.demo_private
         order by mine.last_bid desc, i.id desc`,
         [u.id],
       );
@@ -325,7 +444,8 @@ export default async function handler(
         for (const line of cart.sort((x, y) => x.id - y.id)) {
           const { item, started, expired, high } = await lock(c, line.id);
           requireState(
-            item.version === line.version &&
+            !item.demo_private &&
+              item.version === line.version &&
               item.price === line.price &&
               item.owner !== u.id &&
               (item.kind === "fixed" ||

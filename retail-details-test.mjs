@@ -13,13 +13,16 @@ try {
     await page.goto("http://127.0.0.1:3000");
     const button = (name) => page.getByRole("button", { name, exact: true });
     await button("Account").click();
+    await page
+      .getByRole("button", { name: "Sign in as a buyer", exact: true })
+      .click();
     await page.locator("[name=email]").fill("maya@demo.test");
     await page.locator("[name=password]").fill("counterpoint");
     await page
       .locator("form button[type=submit]")
       .filter({ hasText: "Sign in" })
       .click();
-    await page.getByText("maya · Sign out").waitFor();
+    await page.getByRole("heading", { name: "Buyer dashboard" }).waitFor();
     async function open(title) {
       await page
         .getByRole("textbox", { name: "Quick product search" })
@@ -62,7 +65,7 @@ try {
     await open("Tobacco canvas work tote");
     await button("Ask Relay").click();
     await ask("What is its capacity?", /14 L/);
-    await ask("Will my laptop fit?", /doesn’t say/);
+    await ask("Will my laptop fit?", /doesn’t (?:say|confirm)/);
     await button("Minimize").click();
     await open("Forest task lamp");
     await button("Ask Relay").click();
@@ -110,10 +113,17 @@ try {
     assert.ok(
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     );
+    await open("Loop headphones Max");
+    await button("Ask Relay").click();
+    await ask("Can I remove the cord?", /detachable cable/);
+    await page.getByText("Listing details", { exact: true }).click();
+    await page.getByText(/detachable cable.*Seller description/).waitFor();
+    await ask("Can I use this under water?", /Unknown/);
+    await button("Minimize").click();
     console.log(
       "PASS",
       width,
-      "eyewear, tote, lamp, color navigation, matching gallery and ordered variant",
+      "cited Ask Relay answer, unknown detail, eyewear, tote, lamp and ordered variant",
     );
     await page.close();
   }

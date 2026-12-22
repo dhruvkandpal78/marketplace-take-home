@@ -1,4 +1,7 @@
-create table if not exists users(id serial primary key,email text unique not null,password text not null,role text not null default 'buyer' check(role in ('admin','buyer')));
+create table if not exists users(id serial primary key,email text unique not null,password text not null,role text not null default 'buyer' check(role in ('admin','buyer','seller')));
+-- Upgrade existing demo databases without rewriting their users.
+alter table users drop constraint if exists users_role_check;
+alter table users add constraint users_role_check check(role in ('admin','buyer','seller'));
 create table if not exists sessions(token text primary key,uid int references users not null,expires timestamptz default now()+interval '7 days');
 create table if not exists items(
 id serial primary key, owner int references users not null, title text not null, description text not null, category text not null,tags text not null,specs jsonb not null,
@@ -24,3 +27,6 @@ create table if not exists demo_upgrades (key text primary key);
 
 alter table orders add column if not exists listing_color text;
 alter table orders add column if not exists listing_category text;
+
+alter table items add column if not exists demo_private boolean not null default false;
+create index if not exists items_owner on items(owner);

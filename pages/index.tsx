@@ -12,6 +12,7 @@ import { useState, useEffect, useRef } from "react";
 import Head from "next/head";
 import Art from "../Art";
 import Editor from "../Editor";
+import SellerInventory from "../SellerInventory";
 type Listing = {
   id: number;
   title: string;
@@ -29,6 +30,7 @@ type Listing = {
   step: number;
   version: number;
   outcome: string | null;
+  studio: boolean;
 };
 type Order = {
   category?: string;
@@ -42,8 +44,16 @@ type Order = {
 type Bid = { alias: string; amount_minor: number; placed: string };
 const money = (n) =>
   "₹" + (n / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const maxBidPaise = 2_000_000_000; // Bid API integer limit.
+function bidPaise(value: string) {
+  const text = value.trim();
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text)) return NaN;
+  const [rupees, fraction = ""] = text.split(".");
+  return Number(rupees) * 100 + Number(fraction.padEnd(2, "0"));
+}
 const price = (r) => (r.kind === "fixed" ? r.price : (r.high ?? r.floor));
 const end = (r) => Date.parse(r.ends);
+const loadSellerInventory = () => api("seller-inventory");
 function timing(r, now) {
   if (r.outcome) return r.outcome;
   if (r.kind === "fixed") return r.stock ? r.stock + " left" : "Sold out";
@@ -55,6 +65,38 @@ function timing(r, now) {
     [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
       .map((x) => String(x).padStart(2, "0"))
       .join(":")
+  );
+}
+function ListingFacts({ listing, now }: { listing: Listing; now: number }) {
+  const fixed = listing.kind === "fixed";
+  const scheduled =
+    !listing.outcome && !fixed && Date.parse(listing.starts) > now;
+  const state =
+    fixed && !listing.outcome && listing.stock
+      ? "Available · " + timing(listing, now)
+      : timing(listing, now).replace(/^Starts in /, "");
+
+  return (
+    <div className="relay-listing-facts">
+      <div>
+        <span className="relay-fact-label">
+          {fixed ? "Price" : listing.high ? "High bid" : "Starting bid"}
+        </span>
+        <strong>{money(price(listing))}</strong>
+      </div>
+      <div>
+        <span className="relay-fact-label">
+          {listing.outcome
+            ? "Result"
+            : fixed
+              ? "Stock"
+              : scheduled
+                ? "Starts in"
+                : "Time left"}
+        </span>
+        <span className="relay-listing-status">{state}</span>
+      </div>
+    </div>
   );
 }
 async function api(route, data = {}) {
@@ -86,6 +128,9 @@ export default function Home() {
   const [rows, list] = useState<Listing[]>([]),
     [now, tick] = useState(0),
     [online, live] = useState(false);
+  const [authRole, setAuthRole] = useState<"buyer" | "seller">("buyer");
+  const [authError, setAuthError] = useState("");
+  const [sessionReady, setSessionReady] = useState(false);
   const [user, login] = useState<any>({}),
     [tab, page] = useState("Market"),
     [id, select] = useState(0);
@@ -103,7 +148,8 @@ export default function Home() {
   useEffect(() => {
     api("me")
       .then(login)
-      .catch(() => say("Reconnect to sign in"));
+      .catch(() => say("Reconnect to sign in"))
+      .finally(() => setSessionReady(true));
     const feed = new EventSource("/api/events");
     const update = (d) => {
       if (!d || Date.parse(d.now) <= clock.current.base) return;
@@ -151,9 +197,33 @@ export default function Home() {
     window.addEventListener("hashchange", deepLink);
     return () => window.removeEventListener("hashchange", deepLink);
   }, [rows]);
+  useEffect(() => {
+    if (!sessionReady) return;
+    function enterSeller() {
+      if (location.hash !== "#seller") return;
+      if (user.role === "buyer") {
+        go("Buyer dashboard");
+        say("Sign out of your buyer account to sign in as a seller.");
+      } else if (user.role === "seller" || user.role === "admin") {
+        go("Seller dashboard");
+      } else {
+        setAuthRole("seller");
+        go("Sign in");
+      }
+      window.history.replaceState(
+        null,
+        "",
+        location.pathname + location.search,
+      );
+    }
+    enterSeller();
+    window.addEventListener("hashchange", enterSeller);
+    return () => window.removeEventListener("hashchange", enterSeller);
+  }, [sessionReady, user.role]);
   const r = rows.find((x) => x.id === id);
   const buyer = user.role === "buyer",
-    admin = user.role === "admin";
+    seller = user.role === "seller" || user.role === "admin";
+  const [sellerRevision, setSellerRevision] = useState(0);
   const [myBids, setMyBids] = useState<BidSummary[]>([]);
   const [bidsLoading, setBidsLoading] = useState(true);
   const [bidsError, setBidsError] = useState("");
@@ -201,14 +271,14 @@ export default function Home() {
       active = false;
     };
   }, [id, r?.version]);
-  async function run(route, data, done) {
+  async function run(route, data, done, onError = say) {
     if (pending) return;
     wait(true);
     say("");
     try {
       await done(await api(route, data));
     } catch (e: any) {
-      say(e.message);
+      onError(e.message);
     } finally {
       wait(false);
     }
@@ -217,6 +287,7 @@ export default function Home() {
     select(item);
     page(t);
     say("");
+    setAuthError("");
     set("");
     record([]);
     window.scrollTo(0, 0);
@@ -225,21 +296,49 @@ export default function Home() {
         .then(load)
         .catch((e) => say(e.message));
   }
-  const [accountIntent, setAccountIntent] = useState<{
-    tab: string;
-    item: number;
-  }>();
-  function account() {
-    setAccountIntent({ tab, item: id });
+  function startSignIn(role: "buyer" | "seller") {
+    setAuthRole(role);
     go("Sign in");
+  }
+  function account() {
+    go(buyer ? "Buyer dashboard" : seller ? "Seller dashboard" : "Account");
   }
   function signed(u) {
     login(u);
     fill([]);
     load([]);
-    setAccountIntent(undefined);
-    if (u.email && accountIntent) go(accountIntent.tab, accountIntent.item);
-    else go();
+    open({});
+    setCartOpen(false);
+    go(
+      u.role === "buyer"
+        ? "Buyer dashboard"
+        : u.email
+          ? "Seller dashboard"
+          : "Account",
+    );
+  }
+  const creating = tab === "Create account";
+  async function submitAccount(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setAuthError("");
+    if (creating && !String(data.email).toLowerCase().endsWith("@demo.test")) {
+      setAuthError(
+        "Use an address ending in @demo.test, such as name@demo.test.",
+      );
+      return;
+    }
+    wait(true);
+    try {
+      signed(
+        await api(creating ? "signup" : "login", { ...data, role: authRole }),
+      );
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Try again.");
+    } finally {
+      wait(false);
+    }
   }
   const matches = (item: Listing, query: string) =>
     [item.title, item.tags, item.description, item.category]
@@ -283,7 +382,28 @@ export default function Home() {
     !r.outcome &&
     r.stock > 0 &&
     (r.kind === "fixed" || (Date.parse(r.starts) <= now && end(r) > now));
-  const minimum = r && (r.high ? r.high + r.step : r.floor);
+  const minimum = r && (r.high === null ? r.floor : r.high + r.step);
+  const amountPaise = bidPaise(amount);
+  const bidError =
+    minimum > maxBidPaise
+      ? "The minimum exceeds Relay’s bid limit."
+      : !amount
+        ? ""
+        : Number.isNaN(amountPaise)
+          ? "Enter a rupee amount with up to two decimal places."
+          : amountPaise > maxBidPaise
+            ? `Enter a bid of ${money(maxBidPaise)} or less.`
+            : amountPaise < minimum
+              ? `Enter at least ${money(minimum)}.`
+              : "";
+  function steppedBid(direction: number) {
+    if (!Number.isFinite(amountPaise) || amountPaise < minimum) return minimum;
+    return Math.max(minimum, amountPaise + direction * r.step);
+  }
+  function stepBid(direction: number) {
+    const next = steppedBid(direction);
+    if (!pending && next <= maxBidPaise) set(String(next / 100));
+  }
   const shelf = useRef<HTMLDivElement>(null);
   function slide(direction: number) {
     const el = shelf.current;
@@ -314,12 +434,12 @@ export default function Home() {
         (Date.parse(item.starts) <= now && now < end(item))),
   );
   const picks: Listing[] = [];
-  const variantInfo = (title: string) =>
-    Object.hasOwn(variants, title)
-      ? variants[title as keyof typeof variants]
+  const variantInfo = (item: Listing) =>
+    item.studio && Object.hasOwn(variants, item.title)
+      ? variants[item.title as keyof typeof variants]
       : undefined;
-  const groupTitle = (title: string) =>
-    (variantInfo(title)?.family ?? title)
+  const groupTitle = (item: Listing) =>
+    (variantInfo(item)?.family ?? item.title)
       .toLowerCase()
       .replace(/\s+(air|mini|pro|lite|go|plus|max|one)$/, "");
   const categoryFamilies = new Map(
@@ -332,7 +452,7 @@ export default function Home() {
       !item.outcome &&
       (item.kind === "fixed" || end(item) > now)
     ) {
-      categoryFamilies.get(item.category)?.add(groupTitle(item.title));
+      categoryFamilies.get(item.category)?.add(groupTitle(item));
     }
   }
   const rankedCategories = categories
@@ -341,10 +461,34 @@ export default function Home() {
       count: categoryFamilies.get(name)?.size ?? 0,
     }))
     .sort((a, b) => b.count - a.count);
+  const categoryHighlights = ["Smartphones", "Audio", "Cameras"];
+  const otherCategories = rankedCategories.filter(
+    ({ name }) => !categoryHighlights.includes(name),
+  );
+  function categoryCard(name: string, count: number) {
+    return (
+      <button
+        key={name}
+        type="button"
+        className="category-card"
+        onClick={() => browse(name, "Newest")}
+      >
+        <div className="category-art">
+          <Art category={name} decorative />
+        </div>
+        <div className="category-caption">
+          <span>{name}</span>
+          {online && (
+            <small>
+              {count} {count === 1 ? "product" : "products"}
+            </small>
+          )}
+        </div>
+      </button>
+    );
+  }
   const heroFamilies = new Set(
-    rows
-      .filter((item) => heroIds.has(item.id))
-      .map((item) => groupTitle(item.title)),
+    rows.filter((item) => heroIds.has(item.id)).map((item) => groupTitle(item)),
   );
   const pickedTitles = new Set<string>();
   const featuredCategories = [
@@ -364,7 +508,7 @@ export default function Home() {
   ];
   const choose = (item: Listing) => {
     picks.push(item);
-    pickedTitles.add(groupTitle(item.title));
+    pickedTitles.add(groupTitle(item));
   };
   const lead = [
     ["Smartphones", true],
@@ -383,16 +527,16 @@ export default function Home() {
     if (picks.some((item) => item.category === category)) continue;
     const item = candidates.find(
       (item) =>
-        item.category === category && !pickedTitles.has(groupTitle(item.title)),
+        item.category === category && !pickedTitles.has(groupTitle(item)),
     );
     if (item) choose(item);
   }
   for (const item of [
-    ...candidates.filter((item) => !heroFamilies.has(groupTitle(item.title))),
-    ...candidates.filter((item) => heroFamilies.has(groupTitle(item.title))),
+    ...candidates.filter((item) => !heroFamilies.has(groupTitle(item))),
+    ...candidates.filter((item) => heroFamilies.has(groupTitle(item))),
   ]) {
     if (picks.length === 8) break;
-    if (!pickedTitles.has(groupTitle(item.title))) choose(item);
+    if (!pickedTitles.has(groupTitle(item))) choose(item);
   }
   const [cartOpen, setCartOpen] = useState(false);
   const [receipt, setReceipt] = useState<number[]>([]);
@@ -451,12 +595,15 @@ export default function Home() {
             </div>
           </details>
           <button
-            className="shop-nav-link"
+            className="shop-nav-link relay-control relay-quiet"
             onClick={() => shopPage("Live Auctions")}
           >
             Live Auctions
           </button>
-          <button className="shop-nav-link" onClick={() => shopPage("Deals")}>
+          <button
+            className="shop-nav-link relay-control relay-quiet"
+            onClick={() => shopPage("Deals")}
+          >
             Deals
           </button>
           <div
@@ -521,7 +668,7 @@ export default function Home() {
           </div>
           {buyer && (
             <button
-              className="outline cart-trigger"
+              className="cart-trigger relay-control relay-secondary"
               onClick={() => setCartOpen(true)}
             >
               Cart ·{" "}
@@ -532,34 +679,21 @@ export default function Home() {
           )}
         </div>
         <nav>
-          {[
-            "Market",
-            ...(buyer ? ["My Bids", "Orders"] : admin ? ["Sell"] : []),
-          ].map((t) => (
-            <button
-              key={t}
-              className={
-                tab === t || (t === "My Bids" && tab === "My wins") ? "on" : ""
-              }
-              onClick={() => {
-                open({});
-                go(t);
-              }}
-            >
-              {t}
-              {t === "Cart" ? " · " + cart.length : ""}
-            </button>
-          ))}
           <button
-            onClick={() => (user.email ? run("logout", {}, signed) : account())}
+            className="relay-control relay-secondary"
+            disabled={!sessionReady}
+            onClick={account}
           >
-            {user.email ? user.email.split("@")[0] + " · Sign out" : "Account"}
+            Account
           </button>
         </nav>
       </header>
       <main>
         {tab !== "Market" && (
-          <button className="back" onClick={() => go()}>
+          <button
+            className="back relay-control relay-quiet"
+            onClick={() => go()}
+          >
             ← Market
           </button>
         )}
@@ -585,12 +719,13 @@ export default function Home() {
                     </p>
                     <div className="actions">
                       <button
+                        className="relay-control relay-primary"
                         onClick={() => browse("All categories", "Newest")}
                       >
                         Shop all gear <span aria-hidden>→</span>
                       </button>
                       <button
-                        className="outline"
+                        className="relay-control relay-secondary"
                         onClick={() => browse("All categories", "Ending soon")}
                       >
                         Ending soon
@@ -609,42 +744,32 @@ export default function Home() {
                   aria-labelledby="shop-category"
                 >
                   <h2 id="shop-category">Shop by category</h2>
-                  <div className="category-grid">
-                    {rankedCategories.map(({ name, count }, index) => (
-                      <button
-                        key={name}
-                        className={
-                          index === 0
-                            ? "category-lead"
-                            : index < 3
-                              ? "category-wide"
-                              : undefined
-                        }
-                        onClick={() => browse(name, "Newest")}
-                      >
-                        <Art category={name} decorative />
-                        <div className="category-caption">
-                          <span>{name}</span>
-                          {online && (
-                            <small>
-                              {count} {count === 1 ? "product" : "products"}
-                            </small>
-                          )}
-                        </div>
-                      </button>
-                    ))}
+                  <div className="category-highlights">
+                    {categoryHighlights.map((name) =>
+                      categoryCard(name, categoryFamilies.get(name)?.size ?? 0),
+                    )}
+                  </div>
+                  <div className="category-directory">
+                    {otherCategories.map(({ name, count }) =>
+                      categoryCard(name, count),
+                    )}
                   </div>
                 </section>
                 <div className="row heading">
                   <h2>Explore the collection</h2>
                   <div className="arrows">
                     <button
+                      className="relay-control relay-quiet relay-icon"
                       aria-label="Previous products"
                       onClick={() => slide(-1)}
                     >
                       ←
                     </button>
-                    <button aria-label="Next products" onClick={() => slide(1)}>
+                    <button
+                      className="relay-control relay-quiet relay-icon"
+                      aria-label="Next products"
+                      onClick={() => slide(1)}
+                    >
                       →
                     </button>
                   </div>
@@ -665,19 +790,14 @@ export default function Home() {
                       onClick={() => go("Listing", x.id)}
                     >
                       <Art category={x.category} title={x.title} />
-                      <div>
+                      <div className="relay-listing-copy">
                         <small>{x.category}</small>
                         <h3>{x.title}</h3>
-                        <span>
-                          {x.kind === "fixed"
-                            ? "Price"
-                            : x.high
-                              ? "High bid"
-                              : "Starts at"}{" "}
-                          {money(price(x))}
-                        </span>
+                        <ListingFacts listing={x} now={now} />
                       </div>
-                      <i aria-hidden>→</i>
+                      <i className="relay-card-arrow" aria-hidden>
+                        →
+                      </i>
                     </button>
                   ))}
                 </div>
@@ -691,10 +811,20 @@ export default function Home() {
                     : "Browse live lots and open a listing to place a bid."}
                 </p>
                 {tab === "Live Auctions" && !user.email && (
-                  <button onClick={account}>Sign in to bid</button>
+                  <button
+                    className="relay-control relay-primary"
+                    onClick={() => startSignIn("buyer")}
+                  >
+                    Sign in to bid
+                  </button>
                 )}
                 {tab === "Live Auctions" && buyer && (
-                  <button onClick={() => go("My Bids")}>My Bids</button>
+                  <button
+                    className="relay-control relay-secondary"
+                    onClick={() => go("My Bids")}
+                  >
+                    My Bids
+                  </button>
                 )}
               </div>
             )}
@@ -752,12 +882,12 @@ export default function Home() {
             <div className="grid">
               {visible.map((x) => (
                 <button
-                  className="card"
+                  className="card relay-listing-card"
                   key={x.id}
                   onClick={() => go("Listing", x.id)}
                 >
                   <Art category={x.category} title={x.title} />
-                  <div className="meta">
+                  <div className="meta relay-listing-copy">
                     <small>
                       {x.kind === "hybrid"
                         ? "Auction + Buy Now"
@@ -766,30 +896,7 @@ export default function Home() {
                           : "Auction"}
                     </small>
                     <h3>{x.title}</h3>
-                    <div className="row figures">
-                      <div>
-                        <span>
-                          {x.high
-                            ? "High bid"
-                            : x.kind === "fixed"
-                              ? "Price"
-                              : "Starting bid"}
-                        </span>
-                        <strong>{money(price(x))}</strong>
-                      </div>
-                      <div>
-                        <span>
-                          {x.outcome
-                            ? "Result"
-                            : x.kind === "fixed"
-                              ? "Stock"
-                              : Date.parse(x.starts) > now
-                                ? "Scheduled"
-                                : "Time left"}
-                        </span>
-                        <time>{timing(x, now)}</time>
-                      </div>
-                    </div>
+                    <ListingFacts listing={x} now={now} />
                   </div>
                 </button>
               ))}
@@ -805,105 +912,220 @@ export default function Home() {
             )}
           </>
         )}
-        {["Sign in", "Seller sign-in", "Create account"].includes(tab) && (
+        {tab === "Account" && !user.email && (
           <section className="account-form">
-            <h2>
-              {tab === "Seller sign-in"
-                ? "Seller sign-in"
-                : tab === "Create account"
-                  ? "Create account"
-                  : "Sign in"}
-            </h2>
-            {tab === "Seller sign-in" && (
-              <p>
-                Use an existing seller account to open the listing workspace.
-              </p>
-            )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(
-                  tab === "Create account" ? "signup" : "login",
-                  Object.fromEntries(new FormData(e.currentTarget)),
-                  tab === "Seller sign-in"
-                    ? (account) => {
-                        login(account);
-                        fill([]);
-                        load([]);
-                        if (account.role === "admin") {
-                          open({});
-                          go("Sell");
-                        } else {
-                          go();
-                          say(
-                            "Signed in as a buyer. The seller workspace requires a seller account.",
-                          );
-                        }
-                      }
-                    : signed,
-                );
-              }}
-            >
+            <h1>Account</h1>
+            <div className="account-actions">
+              <button
+                className="relay-control relay-primary"
+                onClick={() => startSignIn("buyer")}
+              >
+                Sign in as a buyer
+              </button>
+              <button className="outline" onClick={() => startSignIn("seller")}>
+                Sign in as a seller
+              </button>
+            </div>
+          </section>
+        )}
+        {["Sign in", "Create account"].includes(tab) && !user.email && (
+          <section className="account-form auth-card" key={tab + authRole}>
+            <h1>
+              {creating
+                ? `Create a ${authRole} account`
+                : `Sign in as a ${authRole}`}
+            </h1>
+            <form onSubmit={submitAccount}>
               <label>
                 Email
                 <input
                   required
                   name="email"
                   type="email"
+                  maxLength={150}
                   autoComplete="email"
+                  aria-describedby={creating ? "demo-email-help" : undefined}
                 />
+                {creating && (
+                  <small id="demo-email-help">
+                    Use a fictional address such as name@demo.test.
+                  </small>
+                )}
               </label>
               <label>
                 Password
                 <input
                   required
                   minLength={8}
+                  maxLength={100}
                   name="password"
                   type="password"
-                  autoComplete={
-                    tab === "Create account"
-                      ? "new-password"
-                      : "current-password"
-                  }
+                  autoComplete={creating ? "new-password" : "current-password"}
                 />
+                {creating && (
+                  <small>
+                    Use at least 8 characters and a password you don’t use
+                    elsewhere.
+                  </small>
+                )}
               </label>
-              <button type="submit">
-                {tab === "Create account" ? "Create buyer account" : "Sign in"}
+              {authError && (
+                <p className="account-error" role="alert">
+                  {authError}
+                </p>
+              )}
+              <button
+                className="relay-control relay-primary"
+                type="submit"
+                disabled={pending}
+              >
+                {creating ? "Create account" : "Sign in"}
               </button>
             </form>
-            {tab === "Sign in" && (
-              <button className="outline" onClick={() => go("Create account")}>
-                Create a buyer account
+            <div className="auth-actions">
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => go(creating ? "Sign in" : "Create account")}
+              >
+                {creating ? "Back to sign in" : `Create a ${authRole} account`}
               </button>
-            )}
-            {tab === "Create account" && (
-              <button className="outline" onClick={() => go("Sign in")}>
-                Back to sign in
+              <button
+                className="auth-back relay-control relay-quiet"
+                onClick={account}
+              >
+                Back to Account
               </button>
-            )}
+            </div>
           </section>
         )}
-        {tab === "Sell" && admin && (
-          <Editor initial={edit} run={run} done={() => go()} />
+        {tab === "Buyer dashboard" && buyer && (
+          <section className="account-dashboard">
+            <h1>Buyer dashboard</h1>
+            <p>{user.email}</p>
+            <div className="account-actions">
+              <button
+                className="relay-control relay-primary"
+                onClick={() => setCartOpen(true)}
+              >
+                Cart
+              </button>
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => go("My Bids")}
+              >
+                My Bids
+              </button>
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => go("My wins")}
+              >
+                Auction wins
+              </button>
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => go("Orders")}
+              >
+                Orders
+              </button>
+              <button
+                className="relay-control relay-secondary"
+                onClick={() => run("logout", {}, signed)}
+              >
+                Sign out
+              </button>
+            </div>
+          </section>
+        )}
+        {["Seller dashboard", "Listing editor"].includes(tab) && seller && (
+          <div className="seller-studio">
+            <section className="account-dashboard">
+              <h1>Seller dashboard</h1>
+              <p>{user.email}</p>
+              <p>
+                Save listings as private drafts. When a fictional fixed-price
+                listing is ready, open the draft and choose Publish listing.
+              </p>
+              <div className="account-actions">
+                {tab === "Seller dashboard" ? (
+                  <button
+                    className="relay-control relay-primary"
+                    onClick={() => {
+                      open({});
+                      go("Listing editor");
+                    }}
+                  >
+                    New listing
+                  </button>
+                ) : (
+                  <button
+                    className="relay-control relay-secondary"
+                    onClick={() => go("Seller dashboard")}
+                  >
+                    Back to your listings
+                  </button>
+                )}
+                <button
+                  className="relay-control relay-secondary"
+                  onClick={() => run("logout", {}, signed)}
+                >
+                  Sign out
+                </button>
+              </div>
+            </section>
+            {tab === "Listing editor" ? (
+              <Editor
+                key={edit.id ?? "new"}
+                initial={edit}
+                run={run}
+                pending={pending}
+                done={() => {
+                  open({});
+                  setSellerRevision((n) => n + 1);
+                  go("Seller dashboard");
+                  say(
+                    edit.id && !edit.demo_private
+                      ? "Listing saved"
+                      : "Private draft saved",
+                  );
+                }}
+                published={() => {
+                  open({});
+                  setSellerRevision((n) => n + 1);
+                  go("Seller dashboard");
+                  say("Listing published");
+                }}
+              />
+            ) : (
+              <SellerInventory
+                load={loadSellerInventory}
+                revision={sellerRevision}
+                edit={(id) =>
+                  run("edit", { id }, (data) => {
+                    open(data);
+                    go("Listing editor");
+                  })
+                }
+              />
+            )}
+          </div>
         )}
         {tab === "Listing" && r && (
           <div className="detail">
             <div>
               <ProductGallery key={r.id} item={r} />
-              {r.kind === "fixed" && variantInfo(r.title) && (
+              {r.kind === "fixed" && variantInfo(r) && (
                 <fieldset className="color-variants">
                   <legend>Color options</legend>
                   {rows
                     .filter(
                       (item) =>
                         item.kind === "fixed" &&
-                        variantInfo(item.title)?.family ===
-                          variantInfo(r.title)?.family &&
-                        item.specs.color === variantInfo(item.title)?.color,
+                        variantInfo(item)?.family === variantInfo(r)?.family &&
+                        item.specs.color === variantInfo(item)?.color,
                     )
                     .sort((a, b) => a.id - b.id)
                     .map((item) => {
-                      const variant = variantInfo(item.title)!;
+                      const variant = variantInfo(item)!;
                       return (
                         <button
                           type="button"
@@ -967,14 +1189,19 @@ export default function Home() {
                 </div>
               </div>
               {!user.email && (
-                <button onClick={account}>Sign in to participate</button>
+                <button
+                  className="relay-control relay-primary"
+                  onClick={() => startSignIn("buyer")}
+                >
+                  Sign in to participate
+                </button>
               )}
-              {admin && (
+              {user.role === "admin" && (
                 <button
                   onClick={() =>
                     run("edit", { id }, (data) => {
                       open(data);
-                      go("Sell");
+                      go("Listing editor");
                     })
                   }
                 >
@@ -983,27 +1210,56 @@ export default function Home() {
               )}
               {buyer && active && r.kind !== "fixed" && (
                 <>
-                  <label>
+                  <label htmlFor="bid-amount">
                     Bid in ₹ · minimum {money(minimum)} · step {money(r.step)}
-                    <input
-                      type="number"
-                      step=".01"
-                      value={amount}
-                      placeholder={String(minimum / 100)}
-                      onChange={(e) => set(e.target.value)}
-                    />
                   </label>
+                  <div className="relay-bid-amount">
+                    <input
+                      id="bid-amount"
+                      inputMode="decimal"
+                      value={amount}
+                      disabled={pending}
+                      placeholder={String(minimum / 100)}
+                      aria-invalid={!!bidError}
+                      aria-describedby="bid-amount-feedback"
+                      onChange={(e) => set(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                          e.preventDefault();
+                          stepBid(e.key === "ArrowUp" ? 1 : -1);
+                        }
+                      }}
+                    />
+                    {[
+                      { direction: -1, label: "Decrease bid", glyph: "↓" },
+                      { direction: 1, label: "Increase bid", glyph: "↑" },
+                    ].map(({ direction, label, glyph }) => (
+                      <button
+                        key={direction}
+                        type="button"
+                        className="relay-control relay-secondary relay-compact relay-icon"
+                        aria-label={label}
+                        disabled={
+                          pending ||
+                          steppedBid(direction) > maxBidPaise ||
+                          steppedBid(direction) === amountPaise
+                        }
+                        onClick={() => stepBid(direction)}
+                      >
+                        {glyph}
+                      </button>
+                    ))}
+                  </div>
+                  <div id="bid-amount-feedback" aria-live="polite">
+                    {bidError}
+                  </div>
                   <button
-                    disabled={pending || !amount}
+                    disabled={pending || !amount || !!bidError}
                     onClick={() =>
-                      run(
-                        "bid",
-                        { id, amount: Math.round(+amount * 100) },
-                        () => {
-                          say("Bid accepted");
-                          set("");
-                        },
-                      )
+                      run("bid", { id, amount: amountPaise }, () => {
+                        say("Bid accepted");
+                        set("");
+                      })
                     }
                   >
                     Place bid
@@ -1122,7 +1378,7 @@ export default function Home() {
             open={(item) => go("Listing", item)}
           />
         )}
-        {["Orders", "My wins"].includes(tab) && (
+        {buyer && ["Orders", "My wins"].includes(tab) && (
           <section>
             <h2>{tab === "My wins" ? "Auction wins" : tab}</h2>
             {!orders.some((o) => tab === "Orders" || o.won) && (
@@ -1180,20 +1436,7 @@ export default function Home() {
           }}
         />
       )}
-      <RelayFooter
-        shop={shopPage}
-        open={go}
-        isSeller={admin}
-        seller={() => {
-          if (admin) {
-            open({});
-            go("Sell");
-          } else if (buyer) {
-            go();
-            say("Sign out of your buyer account before using Seller sign-in.");
-          } else go("Seller sign-in");
-        }}
-      />
+      <RelayFooter shop={shopPage} open={go} />
 
       {(isBrowse || tab === "Listing") && (
         <AskRelay

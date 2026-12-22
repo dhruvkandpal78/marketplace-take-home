@@ -75,7 +75,7 @@ try {
       .locator(".detail h2")
       .filter({ hasText: "Loop headphones Max" })
       .waitFor();
-    await click("Market");
+    await page.locator("header .logo").click();
     await click("Ask Relay");
     await page.getByText("Select a listing to ask", { exact: false }).waitFor();
     assert.equal(
@@ -98,14 +98,17 @@ try {
     await page
       .getByRole("button", { name: "Sign in to bid", exact: true })
       .waitFor();
-    await click("Market");
+    await page.locator("header .logo").click();
     await click("Account");
+    await page
+      .getByRole("button", { name: "Sign in as a buyer", exact: true })
+      .click();
     await page.locator("[name=email]").fill("maya@demo.test");
     await page.locator("[name=password]").fill("counterpoint");
     await page.locator("form button").first().click();
-    await page.getByText("maya · Sign out").waitFor();
+    await page.getByRole("heading", { name: "Buyer dashboard" }).waitFor();
     const topNav = page.locator("header nav");
-    await topNav.getByRole("button", { name: "My Bids", exact: true }).click();
+    await click("My Bids");
     if (width === 1440)
       await page
         .getByText("You haven’t placed any bids yet.", { exact: false })
@@ -121,7 +124,7 @@ try {
       .getByRole("button", { name: "Wins", exact: true })
       .click();
     await page.getByRole("heading", { name: "Auction wins" }).waitFor();
-    await click("Market");
+    await page.locator("header .logo").click();
     const phoneCard = cards.filter({ hasText: "Smartphones" }).first();
     const phoneId = Number(await phoneCard.getAttribute("data-listing-id"));
     const title = await phoneCard.locator("h3").innerText();
@@ -253,7 +256,8 @@ try {
     await bidInput.fill(await bidInput.getAttribute("placeholder"));
     await click("Place bid");
     await page.getByText("Bid accepted", { exact: true }).waitFor();
-    await topNav.getByRole("button", { name: "My Bids", exact: true }).click();
+    await click("Account");
+    await click("My Bids");
     const activity = page
       .locator(".my-bids article")
       .filter({ hasText: lotTitle });

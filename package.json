@@ -14,7 +14,8 @@
     "worker": "node worker.mjs",
     "demo:refresh": "node seed.mjs",
     "verify": "npm run build && bash local.sh test",
-    "demo": "npm run build && bash local.sh demo"
+    "demo": "npm run build && bash local.sh demo",
+    "prebuild": "node tools/prepare-buyer-model.mjs --hosted"
   },
   "keywords": [],
   "author": "",
@@ -32,7 +33,9 @@
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@embedded-postgres/linux-x64": "^17.5.0-beta.15"
+    "@embedded-postgres/linux-x64": "^17.5.0-beta.15",
+    "@huggingface/tokenizers": "0.2.0",
+    "onnxruntime-node": "1.31.1"
   },
   "private": true
 }

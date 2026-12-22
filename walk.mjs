@@ -21,10 +21,22 @@ async function open(name) {
   p.on("pageerror", (e) => console.log("page error", e.message));
   await p.goto(site);
   await p.getByRole("button", { name: "Account", exact: true }).click();
+  await p
+    .getByRole("button", {
+      name: name === "studio" ? "Sign in as a seller" : "Sign in as a buyer",
+      exact: true,
+    })
+    .click();
   await p.locator("[name=email]").fill(name + "@demo.test");
   await p.locator("[name=password]").fill("counterpoint");
   await p.locator("form button").first().click();
-  await p.getByText(name + " · Sign out").waitFor();
+  await p
+    .getByRole("heading", {
+      name: name === "studio" ? "Seller dashboard" : "Buyer dashboard",
+      exact: true,
+    })
+    .waitFor();
+  await p.locator("header .logo").click();
   await p
     .locator(".card")
     .first()
@@ -92,7 +104,7 @@ try {
     .getByRole("heading", { name: "Loop headphones Max", exact: true })
     .waitFor();
   await until(9);
-  await click(a, "Market");
+  await a.locator("header .logo").click();
   await until(11);
   await search(a, "charger");
   await b.getByLabel("Sort").selectOption("Ending soon");
@@ -147,7 +159,8 @@ try {
   await click(a, "Minimize");
   await until(127);
   right = s;
-  await click(s, "Sell");
+  await click(s, "Account");
+  await click(s, "New listing");
   note(
     "Seller check  /  Studio provides four facts. Local inference has no tools or network lookup.",
   );
@@ -167,7 +180,7 @@ try {
   await s.getByLabel("title", { exact: true }).fill("Orbit charger · Studio");
   await until(173);
   right = b;
-  await click(a, "Market");
+  await a.locator("header .logo").click();
   await a
     .getByLabel("Category", { exact: true })
     .selectOption("All categories");
@@ -179,7 +192,7 @@ try {
   await card(a, "Arc charger Go");
   await until(189);
   await a.getByText(/Add to cart/).click();
-  await click(a, "Market");
+  await a.locator("header .logo").click();
   await a.getByLabel("Sort").selectOption("Ending soon");
   await until(198);
   await card(a, "Field camera Air");
@@ -199,7 +212,7 @@ try {
     "Both purchases commit together. No card, shipment or external service is involved.",
   );
   await until(240);
-  await click(a, "Market");
+  await a.locator("header .logo").click();
   await search(a, "Arc charger Air");
   await card(a, "Arc charger Air");
   note(
@@ -216,7 +229,12 @@ try {
   await b.getByText("sold", { exact: true }).waitFor({ timeout: 50000 });
   note("Closed  /  Both buyers now see Sold. Only the winning buyer can pay.");
   await until(306);
-  await Promise.all([a, b].map((p) => click(p, "My wins")));
+  await Promise.all(
+    [a, b].map(async (p) => {
+      await click(p, "Account");
+      await click(p, "Auction wins");
+    }),
+  );
   await b.getByText("Pay Now · mock").waitFor();
   await until(317);
   note(
@@ -225,7 +243,12 @@ try {
   await click(b, "Pay Now · mock");
   await b.getByText("Paid · demo").waitFor();
   await until(327);
-  await Promise.all([a, b].map((p) => click(p, "Orders")));
+  await Promise.all(
+    [a, b].map(async (p) => {
+      await click(p, "Account");
+      await click(p, "Orders");
+    }),
+  );
   note(
     "Separate histories  /  AI-assisted implementation. Local demo with synthetic data and simulated payments.",
   );

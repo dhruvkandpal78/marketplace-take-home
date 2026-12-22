@@ -49,13 +49,17 @@ try {
     await auction.click();
     await page.getByRole("heading", { name: "Active lots" }).waitFor();
     await nav("Account").click();
+    await page
+      .getByRole("button", { name: "Sign in as a buyer", exact: true })
+      .click();
     await page.locator("[name=email]").fill("maya@demo.test");
     await page.locator("[name=password]").fill("counterpoint");
     await page
       .locator("form button[type=submit]")
       .filter({ hasText: "Sign in" })
       .click();
-    await page.getByText("maya · Sign out").waitFor();
+    await page.getByRole("heading", { name: "Buyer dashboard" }).waitFor();
+    await auction.click();
     await page.locator(".grid .card").first().click();
     await page.locator(".detail h2").waitFor();
     const widget = page.locator(".ask-relay");
@@ -97,7 +101,7 @@ try {
       await wait(550);
       assert.equal(await dialog.count(), 1);
       assert.equal(await input.inputValue(), "45 W");
-      await nav("Market").focus(); // Move focus without activating navigation.
+      await nav("Relay").focus(); // Move focus without activating navigation.
       await dialog.hover();
       await page.mouse.move(2, 2);
       await dialog.waitFor({ state: "hidden" });

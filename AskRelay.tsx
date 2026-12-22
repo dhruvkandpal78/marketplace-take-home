@@ -32,9 +32,9 @@ type Props = {
 
 const suggestedQuestions: Record<string, [string, string][]> = {
   Eyewear: [
-    ["frame", "What are the frames made of?"],
+    ["frame", "Frame material?"],
     ["fit", "How do they fit?"],
-    ["bridgeWidth", "How wide is the bridge?"],
+    ["bridgeWidth", "Bridge width?"],
     ["color", "Which colors are listed?"],
   ],
   Bags: [
@@ -181,7 +181,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
         <button
           ref={launcher}
           type="button"
-          className="ask-launch"
+          className="ask-launch relay-control relay-primary"
           aria-haspopup="dialog"
           aria-expanded={false}
           onClick={() => setOpen(true)}
@@ -195,7 +195,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
             <button
               ref={close}
               type="button"
-              className="outline"
+              className="relay-control relay-secondary relay-compact"
               onClick={() => dismiss(true)}
             >
               Minimize
@@ -236,8 +236,8 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                           <details>
                             <summary>Listing details</summary>
                             <dl>
-                              {reply.answer.evidence.map((detail) => (
-                                <div key={detail.label}>
+                              {reply.answer.evidence.map((detail, index) => (
+                                <div key={`${detail.label}-${index}`}>
                                   <dt>{detail.label}</dt>
                                   <dd>
                                     {detail.value}
@@ -252,7 +252,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                           <div key={item.id}>
                             <button
                               type="button"
-                              className="outline"
+                              className="relay-control relay-secondary relay-compact"
                               onClick={() => onListing(item.id)}
                             >
                               {item.title}
@@ -284,7 +284,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                       <button
                         key={key}
                         type="button"
-                        className="outline"
+                        className="relay-control relay-secondary relay-compact"
                         onClick={() => {
                           setQuestion(text);
                           input.current?.focus();
@@ -344,6 +344,7 @@ export default function AskRelay({ listing, buyer, check, onListing }: Props) {
                     />
                     <button
                       type="submit"
+                      className="relay-control relay-primary"
                       aria-label="Check compatibility"
                       title="Send product question"
                       disabled={pending || !question.trim()}

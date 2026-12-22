@@ -1,6 +1,19 @@
 import categories from "./lib/categories.json";
 import { useState } from "react";
-export default function Editor({ initial, run, done }) {
+
+type AppliedSuggestion = { suggestion: unknown; fields: string[] };
+type SuggestionUndo = {
+  previous: AppliedSuggestion | null;
+  values: Record<string, string>;
+};
+
+export default function Editor({
+  initial,
+  run,
+  done,
+  pending = false,
+  published,
+}) {
   const [f, set] = useState<any>({
     title: "",
     description: "",
@@ -18,62 +31,152 @@ export default function Editor({ initial, run, done }) {
     ...initial,
   });
   const [specs, edit] = useState(JSON.stringify(initial.specs || {}));
+  const [savedFields] = useState(() => JSON.stringify([f, specs]));
+  const isPublic = initial.id && !initial.demo_private;
+  const hasUnsavedChanges = savedFields !== JSON.stringify([f, specs]);
   const [notes, write] = useState("");
+  const [invalidSpecs, setInvalidSpecs] = useState(false);
   const [refs, show] = useState<any>(null);
-  const [used, setUsed] = useState(false);
+  const [used, setUsed] = useState<AppliedSuggestion | null>(null);
+  const [undo, setUndo] = useState<SuggestionUndo | null>(null);
+  const [choices, setChoices] = useState<Record<string, { current: string; include: boolean }>>({});
+  const [draftError, setDraftError] = useState<{ notes: string; message: string } | null>(null);
   const [approved, approve] = useState("");
   const current = JSON.stringify([notes, f, specs]);
-  const change = (key, value) => set({ ...f, [key]: value });
+  const suggestedFields = refs
+    ? ["title", "description", "category", "tags"].filter(
+        (key) => refs.values[key],
+      )
+    : [];
+  const selectedFields = suggestedFields.filter((key) => {
+    if (f[key] === refs.values[key]) return false;
+    const choice = choices[key];
+    return choice?.current === f[key] ? choice.include : !f[key];
+  });
+  const change = (key, value) => {
+    if (value === f[key]) return;
+    set((fields) => ({ ...fields, [key]: value }));
+    setUndo((last) => {
+      if (!last || !Object.hasOwn(last.values, key)) return last;
+      const { [key]: edited, ...values } = last.values;
+      return { ...last, values };
+    });
+  };
   return (
-    <section>
+    <section aria-busy={pending}>
       <h2>{initial.id ? "Edit listing" : "New listing"}</h2>
       <label>
-        Seller Listing Evidence Check · one fact per line
+        Draft from product notes · item name first, then one fact per line
         <textarea
           rows={5}
+          maxLength={1200}
           value={notes}
           placeholder={
-            "Title: Orbit charger\nDescription: Compact 65 W adapter\nCategory: Power\nTags: USB-C"
+            "Compact desk charger\n65 W output\nUSB-C port\nMatte black finish"
           }
           onChange={(e) => {
             write(e.target.value);
             show(null);
+            setDraftError(null);
           }}
         />
       </label>
       <button
-        onClick={() =>
-          run("draft", { notes }, (r) => {
-            show({ ...r, notes });
-          })
-        }
+        disabled={pending || !notes.trim()}
+        onClick={() => {
+          show(null);
+          setChoices({});
+          setDraftError(null);
+          run(
+            "draft",
+            { notes },
+            (r) => show({ ...r, notes }),
+            (message) => setDraftError({ notes, message }),
+          );
+        }}
       >
-        Check evidence
+        Draft listing
       </button>
+      {draftError?.notes === notes && <p role="status">{draftError.message}</p>}
       {refs && refs.notes === notes && (
         <aside>
           {refs.model} · source notes
           {refs.refs.map((x) => (
-            <div key={x.key}>
+            <div key={x.key + ":" + x.line}>
               L{x.line} · {x.quote}
-              {f[x.key] !== refs.values[x.key]
+              {used?.suggestion === refs &&
+              used.fields.includes(x.key) &&
+              f[x.key] !== refs.values[x.key]
                 ? " (edited, recheck manually)"
                 : ""}
             </div>
           ))}
-          <h3>Editable suggestion</h3>
-          <p>{refs.values.title}</p>
-          <p>{refs.values.description}</p>
+          {refs.omittedLines.length > 0 && (
+            <p>
+              Lines omitted from this suggestion: {refs.omittedLines.join(", ")}.
+              Check those notes and add any verified details manually.
+            </p>
+          )}
+          <fieldset style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+            <legend>Choose which suggested fields to apply</legend>
+            {suggestedFields.map((key) => (
+              <div key={key}>
+                <label>
+                  <input
+                    type="checkbox"
+                    style={{ width: "auto", display: "inline" }}
+                    checked={selectedFields.includes(key)}
+                    disabled={pending || f[key] === refs.values[key]}
+                    aria-describedby={`suggested-${key}`}
+                    onChange={(e) =>
+                      setChoices({
+                        ...choices,
+                        [key]: { current: f[key], include: e.target.checked },
+                      })
+                    }
+                  />{" "}
+                  Use suggested {key}
+                </label>
+                <p id={`suggested-${key}`}>{refs.values[key]}</p>
+              </div>
+            ))}
+          </fieldset>
           <button
+            disabled={pending || selectedFields.length === 0}
             onClick={() => {
-              set({ ...f, ...refs.values });
-              setUsed(true);
+              const selectedValues = Object.fromEntries(
+                selectedFields.map((key) => [key, refs.values[key]]),
+              );
+              setUndo({
+                previous: used,
+                values: Object.fromEntries(selectedFields.map((key) => [key, f[key]])),
+              });
+              set((fields) => ({ ...fields, ...selectedValues }));
+              setUsed({ suggestion: refs, fields: selectedFields });
+              setChoices({});
               approve("");
             }}
           >
-            Use editable suggestion
+            Apply selected fields
           </button>
         </aside>
+      )}
+      {undo && used && Object.keys(undo.values).length > 0 && (
+        <button
+          disabled={pending}
+          onClick={() => {
+            const editedFields = used.fields.filter(
+              (key) => !Object.hasOwn(undo.values, key),
+            );
+            set((fields) => ({ ...fields, ...undo.values }));
+            setUsed(editedFields.length ? { ...used, fields: editedFields } : undo.previous);
+            setUndo(null);
+            setChoices({});
+            approve("");
+          }}
+        >
+          Undo last suggestion
+        </button>
       )}
       <div className="fields">
         {["title", "description", "tags"].map((k) => (
@@ -90,12 +193,11 @@ export default function Editor({ initial, run, done }) {
             {k}
             <select
               value={f[k]}
+              disabled={k === "kind" && isPublic}
               onChange={(e) =>
-                set({
-                  ...f,
-                  [k]: e.target.value,
-                  ...(k === "kind" ? { stock: 1, price: 30000 } : {}),
-                })
+                k === "category"
+                  ? change(k, e.target.value)
+                  : set({ ...f, kind: e.target.value, stock: 1, price: 30000 })
               }
             >
               {v.map((o) => (
@@ -106,7 +208,20 @@ export default function Editor({ initial, run, done }) {
         ))}
         <label>
           Specs (JSON)
-          <input value={specs} onChange={(e) => edit(e.target.value)} />
+          <input
+            value={specs}
+            aria-invalid={invalidSpecs}
+            aria-describedby={invalidSpecs ? "seller-invalid-specs" : undefined}
+            onChange={(e) => {
+              edit(e.target.value);
+              setInvalidSpecs(false);
+            }}
+          />
+          {invalidSpecs && (
+            <small id="seller-invalid-specs" role="alert">
+              Use a JSON object, for example {'{"watts":65}'}.
+            </small>
+          )}
         </label>
         {(f.kind === "fixed"
           ? ["price", "stock"]
@@ -159,15 +274,21 @@ export default function Editor({ initial, run, done }) {
           I reviewed the final fields and verified the product claims.
         </label>
       )}
+      {isPublic && (
+        <p>Saved changes will be visible on the public marketplace.</p>
+      )}
       <button
-        disabled={used && approved !== current}
+        disabled={pending || (used && approved !== current)}
         onClick={() => {
-          const { id, version, owner, outcome, ...fields } = f;
+          const { id, version, owner, outcome, demo_private, ...fields } = f;
           let parsed;
           try {
             parsed = JSON.parse(specs);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+              throw new Error("object required");
           } catch {
-            return alert("Check specs JSON");
+            setInvalidSpecs(true);
+            return;
           }
           run(
             "save",
@@ -184,8 +305,36 @@ export default function Editor({ initial, run, done }) {
           );
         }}
       >
-        Save listing
+        {isPublic ? "Save listing" : "Save private draft"}
       </button>
+      {initial.demo_private &&
+        (f.kind === "fixed" ? (
+          <div>
+            <p id="publication-warning">
+              Publishing makes the saved listing visible to anyone on the public
+              marketplace. Use fictional details only.
+            </p>
+            {hasUnsavedChanges && <p>Save your changes before publishing.</p>}
+            <button
+              aria-describedby="publication-warning"
+              disabled={pending || hasUnsavedChanges}
+              onClick={() =>
+                run(
+                  "publish",
+                  { id: initial.id, version: initial.version },
+                  published,
+                )
+              }
+            >
+              Publish listing
+            </button>
+          </div>
+        ) : (
+          <p>
+            Auction and Auction + Buy Now drafts stay private. Save as fixed
+            price to publish.
+          </p>
+        ))}
     </section>
   );
 }

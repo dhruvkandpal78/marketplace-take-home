@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: oregon
-    buildCommand: npm ci --no-audit --no-fund && npm run build
+    buildCommand: ONNXRUNTIME_NODE_INSTALL=skip npm ci --no-audit --no-fund && npm run build
     startCommand: node render-start.mjs
     healthCheckPath: /healthz
     autoDeployTrigger: off
