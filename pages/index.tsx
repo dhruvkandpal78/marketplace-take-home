@@ -1,9 +1,8 @@
-import variants from "../lib/variants.json";
-import { formatSpec, specLabel } from "../lib/shop-evidence.mjs";
 import RelayFooter from "../RelayFooter";
 import MyBids, { type BidSummary } from "../MyBids";
 import CartDrawer, { CartLines, cartTotal, type CartLine } from "../CartDrawer";
-import ProductGallery from "../ProductGallery";
+import ProductDetails, { variantInfo } from "../components/ProductDetails";
+import OrderList, { type Order } from "../components/OrderList";
 import Support from "../Support";
 import categories from "../lib/categories.json";
 import CampaignPhoto, { campaign } from "../Campaign";
@@ -31,15 +30,6 @@ type Listing = {
   version: number;
   outcome: string | null;
   studio: boolean;
-};
-type Order = {
-  category?: string;
-  listing_color?: string;
-  id: number;
-  title: string;
-  amount: number;
-  paid: boolean;
-  won: boolean;
 };
 type Bid = { alias: string; amount_minor: number; placed: string };
 const money = (n) =>
@@ -434,10 +424,6 @@ export default function Home() {
         (Date.parse(item.starts) <= now && now < end(item))),
   );
   const picks: Listing[] = [];
-  const variantInfo = (item: Listing) =>
-    item.studio && Object.hasOwn(variants, item.title)
-      ? variants[item.title as keyof typeof variants]
-      : undefined;
   const groupTitle = (item: Listing) =>
     (variantInfo(item)?.family ?? item.title)
       .toLowerCase()
@@ -1111,53 +1097,11 @@ export default function Home() {
         )}
         {tab === "Listing" && r && (
           <div className="detail">
-            <div>
-              <ProductGallery key={r.id} item={r} />
-              {r.kind === "fixed" && variantInfo(r) && (
-                <fieldset className="color-variants">
-                  <legend>Color options</legend>
-                  {rows
-                    .filter(
-                      (item) =>
-                        item.kind === "fixed" &&
-                        variantInfo(item)?.family === variantInfo(r)?.family &&
-                        item.specs.color === variantInfo(item)?.color,
-                    )
-                    .sort((a, b) => a.id - b.id)
-                    .map((item) => {
-                      const variant = variantInfo(item)!;
-                      return (
-                        <button
-                          type="button"
-                          className="outline"
-                          key={item.id}
-                          aria-pressed={item.id === r.id}
-                          onClick={() => go("Listing", item.id)}
-                        >
-                          <span
-                            aria-hidden
-                            style={{ backgroundColor: variant.swatch }}
-                          />
-                          {variant.color}
-                          <small>
-                            {item.stock > 0 ? "In stock" : "Sold out"}
-                          </small>
-                        </button>
-                      );
-                    })}
-                </fieldset>
-              )}
-
-              <h3>Product details</h3>
-              <p>{r.description}</p>
-              {Object.entries(r.specs).map(([k, v]) => (
-                <div className="line" key={k}>
-                  {specLabel(k)}
-                  <b>{formatSpec(k, v)}</b>
-                </div>
-              ))}
-              <p>{r.tags}</p>
-            </div>
+            <ProductDetails
+              listing={r}
+              rows={rows}
+              open={(item) => go("Listing", item)}
+            />
             <section>
               <small>
                 {r.category} / {r.kind} · #{r.id}
@@ -1379,46 +1323,12 @@ export default function Home() {
           />
         )}
         {buyer && ["Orders", "My wins"].includes(tab) && (
-          <section>
-            <h2>{tab === "My wins" ? "Auction wins" : tab}</h2>
-            {!orders.some((o) => tab === "Orders" || o.won) && (
-              <p>Nothing here yet.</p>
-            )}
-            {orders
-              .filter((o) => tab === "Orders" || o.won)
-              .map((o) => (
-                <div className="line" key={o.id}>
-                  <div className="order-product">
-                    {o.category ? (
-                      <Art category={o.category} title={o.title} decorative />
-                    ) : (
-                      <span
-                        role="img"
-                        aria-label="Product image unavailable"
-                        className="order-image-fallback"
-                      >
-                        —
-                      </span>
-                    )}
-                    <div>
-                      <strong>{o.title}</strong>
-                      {o.listing_color && <p>Color: {o.listing_color}</p>}
-                      <small>Order reference #{o.id}</small>
-                    </div>
-                  </div>
-                  <strong>{money(o.amount)}</strong>
-                  {o.paid ? (
-                    <b>Paid · demo</b>
-                  ) : (
-                    <button
-                      onClick={() => run("pay", { id: o.id }, () => go(tab))}
-                    >
-                      Pay Now · mock
-                    </button>
-                  )}
-                </div>
-              ))}
-          </section>
+          <OrderList
+            orders={orders}
+            wins={tab === "My wins"}
+            money={money}
+            pay={(id) => run("pay", { id }, () => go(tab))}
+          />
         )}
         {(tab === "Support" || tab === "Company") && (
           <Support company={tab === "Company"} />

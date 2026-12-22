@@ -252,7 +252,7 @@ try {
     const lotTitle = width === 1440 ? "Arc charger Air" : "Loop headphones Air";
     await quick.fill(lotTitle);
     await header.getByRole("button", { name: lotTitle, exact: true }).click();
-    const bidInput = page.locator("input[type=number]");
+    const bidInput = page.locator("#bid-amount");
     await bidInput.fill(await bidInput.getAttribute("placeholder"));
     await click("Place bid");
     await page.getByText("Bid accepted", { exact: true }).waitFor();
