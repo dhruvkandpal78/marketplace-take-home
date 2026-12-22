@@ -5,7 +5,7 @@ export NEXT_TELEMETRY_DISABLED=1
 mode=${1:-demo}
 case "$mode" in
 demo) db=market_demo; data="$PWD/.local/demo"; export DEMO=yes ;;
-test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details|accounts|ask-hosted|seller-draft) db=market_test; data=$(mktemp -d) ;;
+test|ai|walk|mobile|shots|campaign|storefront|ask-motion|retail-details|accounts|ask-hosted|seller-draft|seller-prose) db=market_test; data=$(mktemp -d) ;;
 *) exit 2 ;;
 esac
 bin=node_modules/@embedded-postgres/linux-x64/native/bin
@@ -80,6 +80,7 @@ case "$mode" in
  accounts) node seller-navigation-test.mjs ;;
  ask-hosted) RELAY_TEST_WEB_PID="$web" node buyer-model-test.mjs ;;
  seller-draft) RELAY_TEST_WEB_PID="$web" node seller-draft-test.mjs ;;
+ seller-prose) node seller-prose-test.mjs ;;
  ask-motion) node ask-motion-test.mjs ;;
  retail-details) node retail-details-test.mjs ;;
  ai) node ai-test.mjs ;;

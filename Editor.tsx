@@ -100,7 +100,11 @@ export default function Editor({
       {draftError?.notes === notes && <p role="status">{draftError.message}</p>}
       {refs && refs.notes === notes && (
         <aside>
-          {refs.model} · source notes
+          {refs.descriptionMode === "generated"
+            ? `${refs.model} · generated description · source notes`
+            : refs.descriptionMode === "source-only"
+              ? "Source-only draft · generated description unavailable"
+              : `${refs.model} · source notes`}
           {refs.refs.map((x) => (
             <div key={x.key + ":" + x.line}>
               L{x.line} · {x.quote}

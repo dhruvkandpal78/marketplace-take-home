@@ -93,3 +93,29 @@ A clean Linux checkout of seller candidate `4f12c562cb3cb3e594598b24a2fe75629684
 - All nine grounding checks and the `local.sh ask-hosted` and `local.sh seller-draft` suites passed with the pinned MiniLM assets. Buyer checks covered cited evidence, Unknown answers, and worker fallback. Seller checks covered exact source lines, field selection and undo, rate limiting, and manual private save with inference unavailable.
 
 These results are from loopback testing with disposable fixtures. The optional Ollama and Docker Compose paths were outside this pass. The separate recording was not reviewed during this pass.
+
+### Native seller description candidate
+
+On Linux, the disposable fixture exercised the existing local OpenAI-compatible adapter with `qwen2.5:1.5b` Q4_K_M weights served by llama.cpp b13597 on loopback. The model artifact came from the Ollama Qwen2.5 1.5B manifest. No seller input was sent to a hosted model. The Ollama protocol adapter was not rerun for this candidate. The hosted MiniLM route remains rank-and-extract.
+
+With the local model running, use this entry point to replay the browser and HTTP checks.
+
+```sh
+npm run build
+PROVIDER=openai MODEL_URL=http://127.0.0.1:11435 bash local.sh seller-prose
+RELAY_TEST_PROSE_OFFLINE=yes MODEL_URL=http://127.0.0.1:1 bash local.sh seller-prose
+```
+
+| Fictional fixture | Observed description and result |
+| --- | --- |
+| Pebble desk lamp | “Pebble desk lamp has a frosted glass shade and a brass base.” Generated and verified in Chromium in 1,356 ms. The injected instruction and warranty line were omitted. |
+| Compact desk charger | “Compact desk charger has a rated output of 65 W, a USB-C connector, and a matte black finish.” Generated and verified in 2,126 ms. |
+| Juniper headphones | “Juniper headphones have a detachable braided cable, a padded headband, and a 3.5 mm connector.” Generated and verified in 2,021 ms. |
+| Cedar canvas jacket | Source-only in 1,750 ms. Qwen changed a factual phrase by adding wording outside the permitted form. |
+| Delta accessory | A composite measurement phrase remained source-only. |
+| Conflicting charger outputs | HTTP 422 with wattage clarification. |
+| Pebble desk lamp, model absent | Labeled source-only preview in Chromium in 86 ms. |
+
+The times are single local observations from a running model process or the stated fallback, not cold-start or live Render measurements. The browser checked exact source quotes, preserved a populated title, and exercised selected fields, review and undo without a save request. The fixture also checked that a buyer cannot draft and can still check a listing's typed wattage. The independent gate tests cover changed ratings and units, unsupported claims, negation, misleading attachment, injected text and mismatched citations.
+
+A synthetic response injected through a loopback test adapter cited two valid lines and added an unsupported 99 W claim. The seller API returned source-only text without the added claim or a model label.
