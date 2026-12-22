@@ -1,6 +1,6 @@
 # Marketplace walkthrough · 6 minutes 40 seconds
 
-**Not recorded.** This is a rehearsal script only. Application behavior, local model availability and timings remain unverified.
+**Recorded walkthrough available.** [Download the 5:10 MP4](../artifacts/relay-demo.mp4?raw=true), captured locally on `837fac0` with fictional accounts and MiniLM. The timing table below is the original rehearsal outline. For the current reviewer checks, see [Submission checklist](SUBMISSION.md).
 
 ## Before capture
 

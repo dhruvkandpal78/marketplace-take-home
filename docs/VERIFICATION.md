@@ -14,7 +14,7 @@ Checked on a clean Linux x64 workspace with Node 24 and PostgreSQL 17.5, using o
 | Buyer evidence | The model returned a real cited listing fact for “Can I remove the cord?”; unsupported questions remained unknown. Typed compatibility checked 45 W against 65 W and did not claim to use the model. |
 | Seller evidence | Local Qwen selected a category, title fact, ordered factual notes and tags from rough bullets; the API returned source quotes. The UI required review before saving. |
 
-For reproducible commands, use the [README](../README.md). The recorded walkthrough is shared separately. The native timing samples are single application-observed requests. There was no controlled comparison with the hosted model.
+For reproducible commands, use the [README](../README.md). The [5:10 walkthrough recorded on `837fac0`](../artifacts/relay-demo.mp4?raw=true) is available in the repository. The native timing samples are single application-observed requests. There was no controlled comparison with the hosted model.
 
 ### Local model sample
 
