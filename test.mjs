@@ -48,6 +48,83 @@ select owner,'Race',description,tags,category,specs,$2,1,case when $2='auction' 
 }
 const bid = (cookie, id, amount) =>
   post(cookie, "bid", { id, amount }).then((r) => r.status);
+// Both lots become due in one commit while the normal worker is running.
+const [failedLot, laterLot] = await tx(async (c) => {
+  const { rows } = await c.query(`
+    insert into items(owner,title,description,tags,category,specs,kind,stock,starts,ends,floor,step,reserve)
+    select users.id, fixture.title, '', '', 'Home', '{}', 'auction', 1,
+      now()-interval '3 hours', now()-fixture.age, 10000, 500, 10500
+    from users cross join (values
+      ('Settlement rollback fixture', interval '2 hours'),
+      ('Later settlement fixture', interval '1 hour')
+    ) as fixture(title,age)
+    where email='studio@demo.test'
+    returning id, title
+  `);
+  const failed = rows.find(
+    ({ title }) => title === "Settlement rollback fixture",
+  );
+  const later = rows.find(({ title }) => title === "Later settlement fixture");
+  await c.query(
+    `insert into bids(auction_id,buyer,amount_minor,placed)
+     select lot.id, users.id, 10500, now()-interval '150 minutes'
+     from users cross join unnest($1::int[]) as lot(id)
+     where email='maya@demo.test'`,
+    [[failed.id, later.id]],
+  );
+  // The order insert fails after claim() updates the lot within its transaction.
+  await c.query(`
+    alter table orders add constraint settlement_rollback_fixture
+    check (title <> 'Settlement rollback fixture')
+  `);
+  return [failed.id, later.id];
+});
+
+async function waitForWorkerSale(id) {
+  const deadline = Date.now() + 15000;
+  while ((await item(id)).outcome !== "sold") {
+    assert.ok(Date.now() < deadline, `Worker did not settle fixture lot ${id}`);
+    await sleep(50);
+  }
+}
+async function assertSingleWorkerWin(id) {
+  const { outcome, stock, version } = await item(id);
+  assert.deepEqual(
+    { outcome, stock, version },
+    { outcome: "sold", stock: 0, version: 2 },
+  );
+  const { rows } = await pool.query(
+    "select won, paid, amount from orders where item=$1",
+    [id],
+  );
+  assert.deepEqual(rows, [{ won: true, paid: false, amount: 10500 }]);
+}
+
+try {
+  await waitForWorkerSale(laterLot);
+  await assertSingleWorkerWin(laterLot);
+  const { outcome, stock, version } = await item(failedLot);
+  assert.deepEqual(
+    { outcome, stock, version },
+    { outcome: null, stock: 1, version: 1 },
+  );
+  assert.equal(
+    (await pool.query("select 1 from orders where item=$1", [failedLot]))
+      .rowCount,
+    0,
+  );
+} finally {
+  await pool.query(
+    "alter table orders drop constraint settlement_rollback_fixture",
+  );
+}
+await waitForWorkerSale(failedLot);
+await assertSingleWorkerWin(failedLot);
+await assertSingleWorkerWin(laterLot);
+console.log(
+  "PASS worker isolated a failed order insert, rolled back its lot, settled a later lot once, and retried successfully",
+);
+
 const id = await lot(90),
   end = (await item(id)).ends;
 assert.equal(await bid(s, id, 10000), 403);
